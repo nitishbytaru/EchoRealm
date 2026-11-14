@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { toast } from "@/hooks/use-toast";
-import { Trash2, Loader2, X } from "lucide-react";
+import { X } from "lucide-react";
 
 import { updateMembersInGroupApi } from "@/api/echo_link.api";
 import { addToMyPrivateChatRooms } from "@/store/slices/echo_link.slice";

@@ -1,6 +1,5 @@
 "use client";
 
-import React, { useRef } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { Megaphone, UserPlus } from "lucide-react";
@@ -9,8 +8,6 @@ import { MARK_SRC, Sparkle, TypingBubble } from "@/components/brand/BrandMarks";
 import { buttonVariants } from "@/components/ui/button";
 
 export default function LinksPage() {
-  const scrollRef = useRef<HTMLDivElement | null>(null);
-
   return (
     <div className="h-app w-full flex">
       {/* Grid Layout */}

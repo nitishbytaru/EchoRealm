@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { toast } from "@/hooks/use-toast";
-import { Search, Plus, X, Loader2 } from "lucide-react";
+import { Search, Plus, X } from "lucide-react";
 
 import { useInputValidation } from "@/hooks/useInputValidation";
 import { updateMembersInGroupApi, searchEchoLinkFriendsApi } from "@/api/echo_link.api";

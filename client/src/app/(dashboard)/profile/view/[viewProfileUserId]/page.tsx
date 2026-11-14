@@ -1,6 +1,6 @@
 "use client";
 
-import React, { use, useEffect, useState } from "react";
+import { use, useEffect, useState } from "react";
 import { useUserAvatars } from "@/hooks/useUserAvatars";
 import { useDispatch, useSelector } from "react-redux";
 import Link from "next/link";

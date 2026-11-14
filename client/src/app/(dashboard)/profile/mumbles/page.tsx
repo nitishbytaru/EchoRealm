@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import BusyBadge from "@/components/BusyBadge";
 import { useUserAvatars } from "@/hooks/useUserAvatars";
 import PageHeader from "@/components/PageHeader";

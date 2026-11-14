@@ -24,7 +24,7 @@ export default function MyProfileDetailsPage() {
   const router = useRouter();
   const { user } = useSelector((state: RootState) => state.auth);
 
-  const avatar = useFileHandler("single");
+  const avatar = useFileHandler();
   const updatedEmail = useInputValidation(user?.email || "");
   const updatedUsername = useInputValidation(user?.username || "");
   const updatedPassword = useInputValidation("");

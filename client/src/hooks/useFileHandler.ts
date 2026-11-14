@@ -1,6 +1,6 @@
 import { useState, ChangeEvent } from "react";
 
-export const useFileHandler = (type: "single" | "multiple" = "single") => {
+export const useFileHandler = () => {
   const [file, setFile] = useState<File | null>(null);
 
   const changeHandler = (e: ChangeEvent<HTMLInputElement>) => {

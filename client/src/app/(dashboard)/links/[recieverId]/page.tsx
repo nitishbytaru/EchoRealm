@@ -1,15 +1,10 @@
 "use client";
 
-import React, { use, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import ChatRooms from "../components/ChatRooms";
 import ChatBox from "../components/ChatBox";
 
-interface PageProps {
-  params: Promise<{ recieverId: string }>;
-}
-
-export default function LinkDetailPage({ params }: PageProps) {
-  const resolvedParams = use(params);
+export default function LinkDetailPage() {
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   // States to pass down to manage pagination and scrolling

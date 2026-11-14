@@ -1,6 +1,6 @@
 "use client";
 
-import React, { use } from "react";
+import { use } from "react";
 import CreateMumble from "../CreateMumble";
 
 interface PageProps {

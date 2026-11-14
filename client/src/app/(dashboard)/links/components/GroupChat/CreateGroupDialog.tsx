@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { toast } from "@/hooks/use-toast";
-import { Search, Plus, X, Loader2 } from "lucide-react";
+import { Search, Plus, X } from "lucide-react";
 
 import { useFileHandler } from "@/hooks/useFileHandler";
 import { useInputValidation } from "@/hooks/useInputValidation";
@@ -38,7 +38,7 @@ export const CreateGroupDialog: React.FC<CreateGroupDialogProps> = ({
   const { user } = useSelector((state: RootState) => state.auth);
 
   const groupName = useInputValidation("");
-  const groupProfile = useFileHandler("single");
+  const groupProfile = useFileHandler();
   const search = useInputValidation("");
 
   const [groupMembers, setGroupMembers] = useState<any[]>([]);

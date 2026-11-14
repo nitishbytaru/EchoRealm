@@ -29,7 +29,7 @@ export const MessageBar: React.FC<MessageBarProps> = ({
   sendLabel = "Send message",
   onMentionTrigger,
 }) => {
-  const attachments = useFileHandler("single");
+  const attachments = useFileHandler();
   const message = useInputValidation("");
   const inputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);

@@ -3,8 +3,6 @@
 import { useState, useEffect, use } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { useRouter } from "next/navigation";
-import { GoogleLogin, CredentialResponse } from "@react-oauth/google";
-import { jwtDecode } from "jwt-decode";
 import { toast } from "@/hooks/use-toast";
 import { Sun, Moon, AlertCircle, Eye, EyeOff, ArrowLeft } from "lucide-react";
 import Link from "next/link";
@@ -136,62 +134,6 @@ export default function LoginPage({ searchParams }: { searchParams: Promise<{ mo
     } finally {
       password.clear();
     }
-  };
-
-  const responseMessage = async (credentialResponse: CredentialResponse) => {
-    if (!credentialResponse.credential) {
-      toast.error("Google authentication failed.");
-      return;
-    }
-
-    const decodedToken: any = jwtDecode(credentialResponse.credential);
-
-    const payload: any = {
-      username: decodedToken.given_name,
-      password: decodedToken.sub,
-    };
-
-    if (isSignUp) {
-      payload.avatarUrl = decodedToken.picture;
-      payload.email = decodedToken.email;
-      setIsPending(true);
-      try {
-        const apiResponse = await registerApi(payload);
-        if (apiResponse?.data) {
-          dispatch(setIsLoggedIn(true));
-          dispatch(setUser(apiResponse.data.user));
-          localStorage.setItem("allowFetch", "true");
-          toast.success("Registration successful");
-          router.push("/links");
-        }
-      } catch (error: any) {
-        console.error("Registration error:", error);
-        toast.error(error?.response?.data?.message || "Failed to register with Google.");
-      } finally {
-        setIsPending(false);
-      }
-    } else {
-      setIsPending(true);
-      try {
-        const apiResponse = await loginApi(payload);
-        if (apiResponse?.data) {
-          localStorage.setItem("allowFetch", "true");
-          dispatch(setIsLoggedIn(true));
-          dispatch(setUser(apiResponse.data.user));
-          toast.success(apiResponse.data.message || "Logged in successfully");
-          router.push("/links");
-        }
-      } catch (error: any) {
-        console.error("Login error:", error);
-        toast.error(error?.response?.data?.message || "Failed to log in with Google.");
-      } finally {
-        setIsPending(false);
-      }
-    }
-  };
-
-  const errorMessage = () => {
-    toast.error("Google login failed");
   };
 
   if (isCheckingAuth) {
@@ -378,21 +320,6 @@ export default function LoginPage({ searchParams }: { searchParams: Promise<{ mo
                 {isPending ? (isSignUp ? "Creating your account" : "Logging you in") : ""}
               </p>
             </form>
-
-            {/* <div className="relative flex py-3 items-center">
-              <div className="flex-grow h-[3px] bg-[var(--nb-border-color)]"></div>
-              <span className="flex-shrink mx-4 text-muted-foreground text-xs font-bold uppercase tracking-wider">Or continue with</span>
-              <div className="flex-grow h-[3px] bg-[var(--nb-border-color)]"></div>
-            </div>
-
-            <div className="flex justify-center w-full pt-1">
-              <GoogleLogin
-                onSuccess={responseMessage}
-                onError={errorMessage}
-                theme={isDark ? "filled_black" : "outline"}
-                shape="pill"
-              />
-            </div> */}
           </CardContent>
         </Card>
           </div>
