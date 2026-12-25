@@ -1,14 +1,5 @@
 import { api } from "@/lib/api";
 
-export const fetchMostLikedMumbleWithLikesAndFriendsApi = async (userId: string) => {
-  try {
-    return await api.get(`/api/user/mumble/${userId}/likes-friends`);
-  } catch (error) {
-    console.error("Fetch Most Liked Mumbles Error:", error);
-    throw error;
-  }
-};
-
 export const searchUserByIdApi = async (userId: string) => {
   try {
     return await api.get(`/api/user/search/${userId}`);
@@ -23,15 +14,6 @@ export const searchUsersApi = async (username: string) => {
     return await api.get(`/api/user/search/username/${encodeURIComponent(username)}`);
   } catch (error) {
     console.error("Search Users Error:", error);
-    throw error;
-  }
-};
-
-export const getUsersWithMumbles = async (userId: string) => {
-  try {
-    return await api.get(`/api/user/user/${userId}`);
-  } catch (error) {
-    console.error("Get Users With Mumbles Error:", error);
     throw error;
   }
 };

@@ -2,6 +2,8 @@
 
 **EchoRealm** is a social web app that works like a digital clubhouse: chat privately with friends, shout to the whole community, send short notes called Mumbles, and choose how much of your identity to show. Messages and notifications arrive in real time.
 
+**Live site:** https://echorealm24.vercel.app
+
 ---
 
 ## ✨ Three Ways to Talk
@@ -97,6 +99,8 @@ FRONTEND_URL=http://localhost:3000
 CLOUDINARY_CLOUD_NAME=your_cloud_name
 CLOUDINARY_API_KEY=your_api_key
 CLOUDINARY_API_SECRET=your_api_secret
+# Optional
+REDIS_URL=redis://localhost:6379
 ```
 
 `client/.env.local`
@@ -110,7 +114,9 @@ Set `NEXT_PUBLIC_BACKEND_URL` even for local development. Without it, the client
 
 ### 3. Run the app
 
-Use two terminals:
+With Docker, run `docker compose up --build` in `server/`, then in `client/`. It brings its own database, so you can skip steps 1 and 2 apart from cloning.
+
+Without Docker, use two terminals:
 
 ```bash
 # Terminal 1: API and sockets on http://localhost:8000

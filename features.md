@@ -25,13 +25,14 @@ What it doesn't do yet is listed under [Known gaps](#known-gaps).
 13. [The project in one minute](#the-project-in-one-minute)
 14. [Architecture and data flow](#architecture-and-data-flow)
 15. [Design decisions and trade-offs](#design-decisions-and-trade-offs)
-16. [Security model](#security-model)
-17. [Bugs found, fixes and reasoning](#bugs-found-fixes-and-reasoning)
-18. [Testing](#testing)
-19. [Deployment](#deployment)
-20. [Scaling: what breaks first](#scaling-what-breaks-first)
-21. [Interview questions and answers](#interview-questions-and-answers)
-22. [Where to find things](#where-to-find-things)
+16. [Decision records: Docker, GraphQL and Redis](#decision-records-docker-graphql-and-redis)
+17. [Security model](#security-model)
+18. [Bugs found, fixes and reasoning](#bugs-found-fixes-and-reasoning)
+19. [Testing](#testing)
+20. [Deployment](#deployment)
+21. [Scaling: what breaks first](#scaling-what-breaks-first)
+22. [Interview questions and answers](#interview-questions-and-answers)
+23. [Where to find things](#where-to-find-things)
 
 ---
 
@@ -40,7 +41,7 @@ What it doesn't do yet is listed under [Known gaps](#known-gaps).
 | Part | Role |
 |---|---|
 | **Client** (`client/`) | Next.js 16 App Router app. Every page is a client component. State lives in Redux slices: `auth`, `user`, `echoLink`, `echoShout`, `echoMumble`. |
-| **Server** (`server/`) | Express 4 REST API under `/api/*`, with Socket.IO on the same HTTP server. Code is organized by feature. |
+| **Server** (`server/`) | Express 4 REST API under `/api/*`, with Socket.IO on the same HTTP server. Profiles are read through GraphQL at `/api/graphql`. Redis is optional. Code is organized by feature. |
 | **Database** | MongoDB through Mongoose. |
 | **Media** | Multer saves an upload to `server/public/temp`, then it goes to Cloudinary (folder `echorealm`) and the temp file is deleted. |
 
@@ -254,9 +255,15 @@ All routes need the login cookie except register and login. Errors are JSON: `{ 
 | GET | `/search/:userId` | Find a user by ID |
 | GET | `/search/username/:username` | Search by username |
 | GET | `/user/:userId` | Profile and pinned Mumbles |
-| GET | `/mumble/:userId/likes-friends` | Profile stats |
+| GET | `/mumble/:userId/likes-friends` | Profile stats (the website now uses GraphQL) |
 | PATCH | `/user` | Update profile |
 | DELETE | `/account` | Delete account |
+
+**`/api/graphql`**
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/` | Read a profile: `profile(id)` with any of its fields |
 
 **`/api/friends`**
 
@@ -313,7 +320,7 @@ All routes need the login cookie except register and login. Errors are JSON: `{ 
 ## Known gaps
 
 - There's no password reset.
-- The login limit is kept in memory, per account: it restarts with the server, and doesn't stop someone trying one password on many accounts.
+- The login limit is per account, so it doesn't stop someone trying one password on many accounts. Without `REDIS_URL` it's kept in memory and restarts with the server.
 - Groups have no unread tracking or message preview, and their full history loads at once.
 - Admins can't leave, hand over or delete a group.
 - A conversation keeps all its messages in one MongoDB document, which can't grow past 16 MB.
@@ -344,7 +351,10 @@ flowchart LR
   B[Browser: Next.js + Redux] -- REST + cookie --> E[Express API]
   B <-- Socket.IO + cookie --> S[Socket.IO]
   E -- emits to user rooms --> S
+  B -- GraphQL: profiles --> E
   E --> M[(MongoDB)]
+  E -. login limits .-> R[(Redis, optional)]
+  S -. events between servers .-> R
   E -- images --> C[Cloudinary]
 ```
 
@@ -358,6 +368,19 @@ flowchart LR
 6. The server emits to the two people's own socket rooms. Each gets the *other* person's details, because that is what their chat list shows.
 7. The sender also gets the message in the HTTP response. Redux ignores the second copy because both have the same `_id`.
 8. If the send fails, the text and picture return to the box, and retrying reuses the `clientId`.
+
+### Where GraphQL is used, and where it isn't
+
+Opening someone's profile used to take three REST requests, one of which downloaded your whole friends list just to see whether this person was in it. Now one GraphQL query returns the person, their numbers, their pinned Mumbles and how you're connected. The profile header asks the same endpoint for two numbers only, and the server looks up only the fields a query asks for.
+
+GraphQL is read-only and covers profiles only. Sending, uploading and everything live stay on REST and Socket.IO, where a second way to do the same thing would only add code and more places to check permissions.
+
+### What Redis does
+
+- **Login limits** are counted in Redis, so they survive a restart and are shared by all server processes.
+- **Live events** pass through Redis (the Socket.IO adapter), so two people connected to different servers still reach each other.
+
+Redis is optional. Without `REDIS_URL`, or while Redis is down, each server counts in memory and serves its own people. It isn't used as a cache: nothing has been measured to be slow enough to justify handling stale data.
 
 ### Why writes use REST and reads of new events use sockets
 
@@ -377,9 +400,77 @@ REST gives each write a clear result, status code, file upload support and one p
 | Redux Toolkit | Badges, chat list and open chat all need the same data | More code than local state | React Query with a small store |
 | Every page is a client component | The app is live and private, so server rendering gains little after login | More JavaScript to download | Server components for the public pages |
 | Page numbers for older messages | Simple | Pages shift as new messages arrive, so the client removes duplicates | Cursors ("before this message") |
-| Login limit counted per account, in memory | Behind a proxy, visitors can appear to share one address, so limiting by address could lock everyone out | Someone can pause another person's logins for 15 minutes; resets on restart | Redis, plus a limit per address once the proxy setup is trusted |
+| GraphQL only for reading profiles | One screen needed three requests, and half of one reply was thrown away | A second API style to know and protect | REST with one combined profile route |
+| Redis is optional | The app still starts and works without it, on a laptop or a free host | Two ways of counting to test | Require it always |
+| Login limit counted per account | Behind a proxy, visitors can appear to share one address, so limiting by address could lock everyone out | Someone can pause another person's logins for 15 minutes | A limit per address as well, once the proxy setup is trusted |
 | Anonymous posts store no sender ID | Real anonymity: even the database can't tell | "Delete my posts" can't find them, and abuse can't be traced | Store an encrypted ID for moderators |
 | Images on Cloudinary | The host's disk is temporary, and Cloudinary serves images from a CDN | An outside dependency; old images aren't cleaned up | S3 with a CDN |
+
+---
+
+## Decision records: Docker, GraphQL and Redis
+
+Each record says what the problem was, what else was possible, what was chosen and why, what it costs, how it was checked, and what would change the decision. These three were added in December 2026 with an AI coding assistant.
+
+**What is live and what isn't:** GraphQL runs on the live site. Redis is built and tested, but the live server has no `REDIS_URL` yet, so it counts logins in memory. Docker is for local use only.
+
+### GraphQL for reading profiles
+
+- **Problem:** opening a profile took three REST requests: the person and their pinned Mumbles, their numbers, and *your entire friends list*, only to check whether this person was in it. The page also forgot a friend request you had sent once you reloaded.
+- **Options:** keep three requests; add one combined REST route; move the whole API to GraphQL; use GraphQL for profiles only.
+- **Choice:** GraphQL for profiles only, and read-only.
+- **Why:** two screens show the same person with different parts. The profile page needs everything, and the profile header needs two numbers. That is the case GraphQL is good at. Chat, uploads and login already work well as REST and sockets, so moving them would add risk and no benefit.
+- **Why the plain `graphql` package and not Apollo:** there is one query type and one endpoint. The website sends the query with the same `axios` client as everything else, so cookies, timeouts and session handling stay in one place. Apollo's caching would compete with Redux.
+- **Why resolvers are functions:** a field such as `likeCount` queries the database only when the query asks for it.
+- **Why the old REST routes remain:** the server goes live before the website, and people may have an old page open. Both routes share `server/src/features/user/profile.js`, so the rules exist once.
+- **Cost:** a second API style to learn and protect. For one screen, a combined REST route would have been simpler, and saying so in an interview is fair.
+- **Checked by:** `server/test/graphql.test.js` and a browser run that counted the requests.
+- **Reconsider when:** more screens need nested data. Then add DataLoader, which groups many small lookups into one. Today's queries fetch one person, so there is nothing to group.
+
+### Redis for login limits and live events
+
+- **Problem:** two things lived in one server's memory. Login tries reset on every restart. Live events reached only people connected to the same server, so a second server would have split the chat.
+- **Options:** stay on one server; store tries in MongoDB; make visitors always reach the same server; use Redis.
+- **Choice:** Redis for both, and optional.
+- **Why:** this data is shared, small, short-lived and changes often. Redis can add one and set an end time in a single step, deletes old counters by itself, and passes messages between servers. MongoDB could hold the counters but doesn't pass live events as simply.
+- **Why the counter is one transaction:** `INCR`, `PEXPIRE NX` and `PTTL` are sent together. If the server stopped between adding one and setting the end time, the counter would never expire and the person could be locked out for good. `NX` sets the end time only once, so new tries don't extend the wait.
+- **Why it's optional:** Redis improves the app but shouldn't be able to take it down. If it's missing or stops, each server counts in memory and serves its own people. A login limit that is briefly weaker is better than nobody being able to log in.
+- **Why commands fail at once while disconnected:** by default the Redis client queues commands until it reconnects, which would leave a login hanging.
+- **Why it isn't a cache:** no measurement shows a slow query that needs one, and a cache brings a new problem, showing old data.
+- **Cost:** another service to run, and two paths to test. While Redis is down, live events don't cross servers; people see those messages when they next load the chat.
+- **Checked by:** `server/test/redis.test.js`, which starts two real servers and cuts the Redis connection midway.
+- **Reconsider when:** a second server is added (set `REDIS_URL`), or measurements show a slow, often repeated query.
+
+### Docker for running it locally
+
+- **Problem:** running the project meant installing MongoDB or using a real database. The first version of the Docker files used the live one by default, so an ordinary test could have changed real people's data.
+- **Options:** no Docker; one compose file for everything; one setup each for `client/` and `server/`.
+- **Choice:** one setup each, with MongoDB and Redis included on the server side.
+- **Why the local database is the default:** the easiest command should be the safest one. The live database needs a separate, clearly named file, `docker-compose.live.yml`.
+- **Why two setups:** the client and server are independent projects that are deployed separately. The browser, not the website's container, calls the API, so the two don't need a shared Docker network.
+- **Why several build stages:** the first installs packages, the next builds, and the last keeps only what is needed to run. The final image has no development tools or source it doesn't need.
+- **Why `node:22-slim`:** the live server also runs Node 22, and `bcrypt` has a ready-made binary for it, so no compiler is needed.
+- **Why a normal user, not root:** a break-in inside the container gets fewer rights, and the development setup leaves no locked files in your folder.
+- **Why ports are tied to `127.0.0.1`:** the local database has no password, so other devices on the network mustn't reach it.
+- **Why `init: true`:** Node doesn't handle the stop signal by default when it is the container's first process, so stopping could take about ten seconds. It now takes under one.
+- **Why the API address is set at build time:** `NEXT_PUBLIC_` values are written into the browser's code by `next build`. Changing one means building again.
+- **Cost:** two commands instead of one, and Docker files to keep up to date.
+- **Checked by:** building both images, then signing in, chatting and opening profiles in Chrome; restarting to confirm data is kept; and saving a file to confirm hot reload. Picture uploads were not tested in Docker.
+- **Reconsider when:** the host needs containers. Render can run the server's Dockerfile, though today it runs the code directly.
+
+### Follow-up questions to expect
+
+| Question | Short answer |
+|---|---|
+| Is GraphQL faster than REST? | Not by itself. Here it replaces three requests with one and stops sending an unneeded list. |
+| What is the N+1 problem, and do you have it? | One query per item in a list. No: each request reads one profile with a fixed number of lookups. |
+| Why does GraphQL use POST for reading? | The query goes in the body. It also means the server's check on which website sent a request covers it. |
+| Why does an unknown profile return `null` and not an error? | "Nobody has this ID" is a normal answer. The page shows "Nobody here", and keeps "try again" for real failures. |
+| Is Redis pub/sub reliable? | No, it forgets messages nobody receives. That's fine here, because every message is saved in MongoDB first and Redis only announces it. |
+| Fail open or fail closed? | Open, but not fully: without Redis the limit still works in each server's memory. |
+| Would two servers work right now? | The code is ready and tested with two. The host must also support it: Socket.IO's fallback needs a visitor to stay on one server. |
+| Image or container? | An image is the packed app; a container is one running copy of it. |
+| What happens to data when a container is removed? | It stays, because MongoDB writes to a named volume. `docker compose down -v` deletes it. |
 
 ---
 
@@ -389,6 +480,7 @@ REST gives each write a clear result, status code, file upload support and one p
 - **What you may do** is checked in every controller: chat participants, group members, group admin, Mumble owner.
 - **Live events** go only to rooms the server joined for that signed-in user.
 - **Input** is checked in `server/src/utils/validate.js`: types, lengths, IDs, and search text is escaped before it becomes a pattern. Login accepts only strings, so a query object can't be used to bypass it.
+- **GraphQL** needs a login, can't change anything, refuses oversized queries, and offers no email or password field.
 - **Uploads** must declare an image type, are at most 10 MB, and get random names.
 - **Errors** are short JSON messages. Stack traces stay in the server log.
 - **Passwords** are hashed with bcrypt. Accounts from before hashing are upgraded at their next login.
@@ -427,6 +519,7 @@ A full review in December 2026 tested the app by hand-written browser scripts an
 | Logging out left the last person's chats in memory | Only some state was cleared | One `resetSession` action resets every slice |
 | Sending a friend request showed an error although it worked | The code read a friend record that new users don't have | Match on the person instead |
 | Losing the connection reset the chat to the newest page | The refresh replaced the list | `mergeLatest` adds what was missed, or starts fresh if nothing overlaps |
+| A profile offered "Add friend" again after you had asked | The page only remembered the request until it was reloaded | The server now says `REQUESTED` |
 | Pictures needed text | The server required it | Text is optional when there's a picture |
 
 ### Interface
@@ -438,7 +531,16 @@ A full review in December 2026 tested the app by hand-written browser scripts an
 | Pages stayed too wide after an animation | Phone browsers widen the page if anything passes the edge, even briefly | Clip sideways overflow on the page area |
 | Pop-ups covered Save and Send | All three sat in the bottom-right corner | Pop-ups sit just above them |
 | Enter sent half-typed Japanese, Chinese or Korean words | Enter also confirms a word there | Ignore Enter while composing |
-| The live website couldn't log anyone in | Its address wasn't on the server's allowed list | Added in `config/origins.js`, with a test |
+| Login failed at the site's second, automatic Vercel address | Only the main address was on the server's allowed list | Added in `config/origins.js`, with a test |
+
+### Docker setup
+
+| Problem | Fix |
+|---|---|
+| The plain start command used the live database | It now starts its own MongoDB and Redis; the live database needs a separate file with a warning |
+| The local database had no password and was open to the network | Ports are open to this computer only |
+| Containers left root-owned files in the project | They run as a normal user |
+| `standalone` output also applied to Vercel, which doesn't need it | It's switched off there |
 
 **How problems were tracked down:** reproduce it, find the first place where the data is wrong, fix it there, then add a test that fails on the old code. For example, the pop-up bug appeared as "a test can't click the switch". The tempting answer was to adjust the test; measuring what was on top of the button showed that real users were blocked too. The first fix, moving pop-ups to the top, was dropped after a rerun showed they then covered the chat menu.
 
@@ -446,7 +548,7 @@ A full review in December 2026 tested the app by hand-written browser scripts an
 
 ## Testing
 
-- **Server:** 44 tests in `server/test/`, with Node's built-in runner. They start the real server against a local MongoDB and a fake Cloudinary, and refuse any database that isn't on this machine. Run `npm test` in `server/`.
+- **Server:** 50 tests in `server/test/`, with Node's built-in runner. They start the real server against a local MongoDB and a fake Cloudinary, and refuse any database that isn't on this machine. Three of them need Redis: two servers sharing live events and login limits, and carrying on when Redis disappears. Run `TEST_REDIS_URL=redis://127.0.0.1:6379 npm test` in `server/`; without that setting the three are skipped.
 - **Client:** 12 tests in `client/test/` for the shared logic: chat list, duplicates, reconnecting, logout. Run `npm test` in `client/`.
 - **Browser checks:** done with scripts outside the repository, in Chrome and partly Firefox, at phone, tablet and desktop widths. They covered offline sending, dropped connections, two sessions on one account, time zones, large text and both themes.
 - **Not tested:** Safari, real devices, screen readers, and many users at once.
@@ -457,17 +559,32 @@ Real servers are used instead of mocks because most of the bugs were in how the 
 
 ## Deployment
 
+- The live site is https://echorealm24.vercel.app.
 - A push to `main` deploys `server/` to Render and `client/` to Vercel.
 - When both change, push the server first. The current website relies on the server joining sockets to their rooms.
-- Server settings: `MONGO_URL`, `JWT_SECRET`, `FRONTEND_URL` and the three `CLOUDINARY_` keys. Client setting: `NEXT_PUBLIC_BACKEND_URL`, which is fixed when the site is built.
+- Server settings: `MONGO_URL`, `JWT_SECRET`, `FRONTEND_URL`, the three `CLOUDINARY_` keys, and optionally `REDIS_URL`. Client setting: `NEXT_PUBLIC_BACKEND_URL`, which is fixed when the site is built.
+- Docker is for running the project locally, not for the live site.
 - Render's free plan sleeps when unused, so the first request can take about a minute. The client waits up to 90 seconds and then offers a retry.
+
+### Running it with Docker
+
+```bash
+cd server && docker compose up --build    # API, MongoDB and Redis
+cd client && docker compose up --build    # website on http://localhost:3000
+```
+
+- Add `-f docker-compose.yml -f docker-compose.dev.yml` after `docker compose`, and `-V` at the end, for hot reload.
+- `docker compose down` stops a part. In `server/`, adding `-v` also wipes the local database.
+- Picture uploads need the `CLOUDINARY_` keys in `server/.env`, and go to that account.
+- Each Dockerfile builds in stages, so the final image holds only what's needed to run, as a non-root user. `.env` files are never copied in.
+- The website's API address is fixed when the image is built, because it ends up in browser code.
 
 ---
 
 ## Scaling: what breaks first
 
 1. **Long chats.** Move messages to their own collection, indexed by chat and time, with cursor paging.
-2. **More than one server.** Add the Socket.IO Redis adapter, and keep login tries in Redis.
+2. **More than one server.** The code is ready: set `REDIS_URL` on each. The host must also keep each visitor on the same server, or use WebSockets only, because Socket.IO's fallback needs several requests to reach the same one. Tested with two servers, not under load.
 3. **The chat list.** Store chat members as an indexed array instead of searching the ID text.
 4. **EchoShout.** Every post goes to every connected person. Split it into rooms, or send in batches.
 5. **Uploads.** Let the browser upload to Cloudinary directly with a signed request.
@@ -502,13 +619,23 @@ None of these limits has been load tested, so there are no measured user numbers
 
 **How does anonymity work?** Anonymous posts are stored without the sender's ID, so nobody can look it up later. The cost is that you can't delete them as "mine".
 
+**Why GraphQL, and why only there?** The profile page needed three requests and threw most of one away. GraphQL lets each screen ask for exactly what it shows. Chat stays on REST and sockets because those already fit, and rewriting them would add risk for no gain. One combined REST route would also have worked; GraphQL pays off more as more screens need different parts.
+
+**How do you protect a GraphQL endpoint?** It needs the same login cookie, has no mutations, doesn't expose private fields, and limits query size so nobody can ask for fifty profiles at once. The schema has no loops, so queries can't nest endlessly.
+
+**What do you use Redis for?** It's built and tested, but not switched on for the live site, which has one server. Counting login tries and passing live events between servers. Both are shared, short-lived data that MongoDB would be a poor fit for.
+
+**What if Redis goes down?** Logins fall back to counting in memory and live events still reach people on the same server. A test cuts the connection midway to prove it. While building this, it turned out that the adapter doesn't catch failed sends, which can crash a Node server, so those are caught.
+
+**Why Docker if the site runs on Vercel and Render?** So anyone can start the whole project, database included, without installing or touching anything live.
+
 **How did you stop password guessing?** Ten wrong tries per account in 15 minutes. It's per account because addresses can't be trusted behind an unknown proxy. The downside is that someone can pause your logins, but open sessions keep working.
 
 **What was the hardest bug?** Live privacy. The unread event went to every connected client and was filtered in the browser, so it looked right on screen while leaking data. The fix was a design change: the server chooses the audience, and clients can't ask for a room.
 
 **Tell me about a fix that went wrong.** Pop-ups covered the Save button. Moving them to the top fixed that but covered the chat menu, which the rerun caught. They now sit just above the bottom controls.
 
-**How do you know it works?** 56 automatic tests, plus browser runs at several widths. Safari, real devices and heavy load are untested.
+**How do you know it works?** 62 automatic tests, plus browser runs at several widths. Safari, real devices and heavy load are untested.
 
 **What would you do next?** Password reset, one domain for both parts, a messages collection, unread counts for groups, and moderation tools.
 
@@ -523,6 +650,9 @@ None of these limits has been load tested, so there are no measured user numbers
 | Login check | `server/src/middleware/auth.middleware.js` |
 | Validation and errors | `server/src/utils/validate.js` |
 | Login limit | `server/src/utils/login_limit.js` |
+| Redis | `server/src/config/redis.js` |
+| GraphQL schema and endpoint | `server/src/features/graphql/graphql.routes.js`, `client/src/api/profile.api.ts` |
+| Docker | `docker-compose*.yml` and `Dockerfile` in `client/` and `server/` |
 | Chats and groups | `server/src/features/echoLink/controller/echo_link.controller.js` |
 | Friends and blocking | `server/src/features/user/controller/friend_requests.controller.js` |
 | Chat screen | `client/src/app/(dashboard)/links/components/ChatBox.tsx` |

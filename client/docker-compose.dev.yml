@@ -1,0 +1,18 @@
+# Add-on: hot reload. Mounts this folder into the container and runs next dev,
+# so saving a file updates the page.
+
+services:
+  client:
+    build:
+      target: deps
+    user: node
+    command: npm run dev -- --hostname 0.0.0.0 --port 3000
+    environment:
+      NODE_ENV: development
+      NEXT_PUBLIC_BACKEND_URL: ${NEXT_PUBLIC_BACKEND_URL:-http://localhost:8000}
+      NEXT_PUBLIC_GOOGLE_CLIENT_ID: ${NEXT_PUBLIC_GOOGLE_CLIENT_ID:-}
+    volumes:
+      - .:/app
+      - /app/node_modules
+      - /app/.next
+    restart: "no"

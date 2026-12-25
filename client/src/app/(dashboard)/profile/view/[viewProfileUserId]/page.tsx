@@ -16,20 +16,17 @@ import { cn } from "@/lib/utils";
 import { useRouter } from "next/navigation";
 
 import { likeThisMumbleApi } from "@/api/echo_mumble.api";
-import {
-  getUsersWithMumbles,
-  fetchMostLikedMumbleWithLikesAndFriendsApi,
-} from "@/api/user.api";
+import { fetchProfileApi } from "@/api/profile.api";
 import {
   updateViewingProfileUserDetails,
   setViewingProfileUserDetails,
 } from "@/store/slices/user.slice";
 import LoadError from "@/components/LoadError";
-import { errorMessage, statusOf } from "@/lib/api";
+import { errorMessage } from "@/lib/api";
 import { RootState } from "@/store/store";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { getMyFriendsListApi, sendFriendRequestApi } from "@/api/friends.api";
+import { sendFriendRequestApi } from "@/api/friends.api";
 
 interface PageProps {
   params: Promise<{ viewProfileUserId: string }>;
@@ -49,7 +46,7 @@ export default function ViewProfilePage({ params }: PageProps) {
   const [splMumble, setSplMumble] = useState<any>(null);
   const [failure, setFailure] = useState<{ id: string; missing: boolean } | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
-  const [relationship, setRelationship] = useState<"none" | "friend" | "requested">("none");
+  const [relationship, setRelationship] = useState<"NONE" | "FRIEND" | "REQUESTED">("NONE");
   const isSelf = user?._id === viewProfileUserId;
   const router = useRouter();
   // Mumbles don't include the sender's picture, so look senders up (cached across the app).
@@ -58,19 +55,10 @@ export default function ViewProfilePage({ params }: PageProps) {
     ...((viewingProfileUserDetails?.selectedUserProfileMumbles ?? []) as any[]).map((m: any) => m?.sender?.senderId),
   ]);
 
-  useEffect(() => {
-    getMyFriendsListApi()
-      .then(({ data }) => {
-        const isFriend = data?.myFriendList?.friends?.some((f: any) => f._id === viewProfileUserId);
-        setRelationship(isFriend ? "friend" : "none");
-      })
-      .catch((error) => console.error("Error checking friendship:", error));
-  }, [viewProfileUserId]);
-
   const addFriend = async () => {
     try {
       await sendFriendRequestApi(viewProfileUserId);
-      setRelationship("requested");
+      setRelationship("REQUESTED");
       toast.success("Friend request sent.");
     } catch (error) {
       console.error("Error sending friend request:", error);
@@ -79,50 +67,28 @@ export default function ViewProfilePage({ params }: PageProps) {
   };
 
   useEffect(() => {
-    const fetchData = async () => {
-      if (!viewProfileUserId) return;
-      try {
+    if (!viewProfileUserId) return;
+    let cancelled = false;
+    fetchProfileApi(viewProfileUserId)
+      .then((profile) => {
+        if (cancelled) return;
+        if (!profile) return setFailure({ id: viewProfileUserId, missing: true });
+        const { friendCount, likeCount, relationship, mostLoved, ...person } = profile;
         setFailure(null);
-        const response = await getUsersWithMumbles(viewProfileUserId);
-        if (response?.data?.selectedUserProfileDetailsResponse) {
-          dispatch(
-            setViewingProfileUserDetails(
-              response.data.selectedUserProfileDetailsResponse
-            )
-          );
-        }
-      } catch (error) {
+        setFriends(friendCount);
+        setLikes(likeCount);
+        setSplMumble(mostLoved);
+        setRelationship(relationship);
+        dispatch(setViewingProfileUserDetails(person));
+      })
+      .catch((error) => {
         console.error("Error fetching user profile:", error);
-        setFailure({ id: viewProfileUserId, missing: [400, 404].includes(statusOf(error) ?? 0) });
-      }
+        if (!cancelled) setFailure({ id: viewProfileUserId, missing: false });
+      });
+    return () => {
+      cancelled = true;
     };
-
-    fetchData();
   }, [dispatch, viewProfileUserId, reloadKey]);
-
-  useEffect(() => {
-    const fetchStats = async () => {
-      if (!viewProfileUserId) return;
-      try {
-        const response = await fetchMostLikedMumbleWithLikesAndFriendsApi(
-          viewProfileUserId
-        );
-
-        if (response?.data?.userRequestedProfileData) {
-          const { mumbleWithHighestLikes, profileLikes, friends: friendsCount } =
-            response.data.userRequestedProfileData;
-
-          setSplMumble(mumbleWithHighestLikes);
-          setLikes(profileLikes || 0);
-          setFriends(friendsCount || 0);
-        }
-      } catch (error) {
-        console.error("Error fetching profile stats:", error);
-      }
-    };
-
-    fetchStats();
-  }, [dispatch, viewProfileUserId]);
 
   const likeThisMumbleFunc = async (mumbleId: string) => {
     try {
@@ -174,9 +140,9 @@ export default function ViewProfilePage({ params }: PageProps) {
   const pinned: any[] = person?.selectedUserProfileMumbles ?? [];
   const relationStamp = isSelf
     ? { text: "This is you", fill: "bg-primary", Icon: Eye }
-    : relationship === "friend"
+    : relationship === "FRIEND"
     ? { text: "Friends", fill: "bg-nb-success", Icon: UserCheck }
-    : relationship === "requested"
+    : relationship === "REQUESTED"
     ? { text: "Request sent", fill: "bg-nb-warning", Icon: Send }
     : null;
 
@@ -291,7 +257,7 @@ export default function ViewProfilePage({ params }: PageProps) {
                 <MessageCircle className="h-4 w-4" aria-hidden="true" />
                 Send a Mumble
               </Link>
-              {relationship === "none" && (
+              {relationship === "NONE" && (
                 <Button className="bg-secondary text-on-color" onClick={addFriend}>
                   <UserPlus className="h-4 w-4" aria-hidden="true" />
                   Add friend
@@ -319,7 +285,7 @@ export default function ViewProfilePage({ params }: PageProps) {
               sender={splMumble?.sender?.senderId ? splMumble?.sender?.username : null}
               avatarUrl={avatars[splMumble?.sender?.senderId]}
               time={splMumble?.createdAt}
-              likes={splMumble?.likeCount ?? splMumble?.likes?.length ?? 0}
+              likes={splMumble.likeCount}
             />
           </div>
         </section>

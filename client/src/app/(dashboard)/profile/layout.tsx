@@ -23,7 +23,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-import { fetchMostLikedMumbleWithLikesAndFriendsApi } from "@/api/user.api";
+import { fetchProfileStatsApi } from "@/api/profile.api";
 import { RootState } from "@/store/store";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -92,10 +92,9 @@ export default function ProfileLayout({ children }: ProfileLayoutProps) {
   useEffect(() => {
     if (!user?._id) return;
     let cancelled = false;
-    fetchMostLikedMumbleWithLikesAndFriendsApi(user._id)
-      .then((response) => {
-        const data = response?.data?.userRequestedProfileData;
-        if (!cancelled && data) setStats({ friends: data.friends || 0, likes: data.profileLikes || 0 });
+    fetchProfileStatsApi(user._id)
+      .then((profile) => {
+        if (!cancelled && profile) setStats({ friends: profile.friendCount, likes: profile.likeCount });
       })
       .catch((error) => console.error("Error fetching profile stats:", error));
     return () => {

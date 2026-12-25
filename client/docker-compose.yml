@@ -1,0 +1,23 @@
+# EchoRealm web client. Start the API first (see server/docker-compose.yml), then run from client/:
+#   docker compose up --build                       production-style, API at http://localhost:8000
+#   docker compose --env-file .env.local up --build use the API URL in .env.local instead
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build -V
+#                                                   hot reload (next dev); -V picks up new packages
+#   docker compose down                             stop
+# Web app on http://localhost:3000
+
+name: echorealm-client
+
+services:
+  client:
+    build:
+      context: .
+      target: runner
+      args:
+        # Inlined into the browser bundle at build time; it is the URL the
+        # browser calls, so use a host-visible address. Rebuild after changing.
+        NEXT_PUBLIC_BACKEND_URL: ${NEXT_PUBLIC_BACKEND_URL:-http://localhost:8000}
+        NEXT_PUBLIC_GOOGLE_CLIENT_ID: ${NEXT_PUBLIC_GOOGLE_CLIENT_ID:-}
+    ports:
+      - "127.0.0.1:3000:3000" # this computer only
+    restart: unless-stopped

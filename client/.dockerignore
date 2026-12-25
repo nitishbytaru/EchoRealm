@@ -1,0 +1,12 @@
+node_modules
+.next
+out
+npm-debug.log*
+.env
+.env.*
+.git
+*.tsbuildinfo
+next-env.d.ts
+Dockerfile
+.dockerignore
+docker-compose*.yml
