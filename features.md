@@ -338,7 +338,7 @@ EchoRealm is a real-time social web app with three ways to talk:
 - **EchoShout**: one public room for everybody, with mentions and optional anonymity.
 - **EchoMumble**: 55-character notes sent to one person, by name or anonymously, which they can pin to their profile.
 
-**Stack:** Next.js 16, React 19, TypeScript, Redux Toolkit and Tailwind CSS 4 on the client. Node.js, Express 4, Socket.IO, MongoDB (Mongoose) and Cloudinary on the server. The website runs on Vercel and the server on Render.
+**Stack:** Next.js 16, React 19, TypeScript, Redux Toolkit and Tailwind CSS 4 on the client. Node.js, Express 4, GraphQL (profiles), Socket.IO, MongoDB (Mongoose), Redis and Cloudinary on the server. Docker Compose runs it all locally. The website runs on Vercel and the server on Render.
 
 **The hard parts:** keeping live messages private, showing each message exactly once on unreliable connections, and keeping every open screen consistent without a page reload.
 
@@ -377,7 +377,7 @@ GraphQL is read-only and covers profiles only. Sending, uploading and everything
 
 ### What Redis does
 
-- **Login limits** are counted in Redis, so they survive a restart and are shared by all server processes.
+- **Login limits** are counted in Redis, so they survive a restart of the server and are shared by all server processes.
 - **Live events** pass through Redis (the Socket.IO adapter), so two people connected to different servers still reach each other.
 
 Redis is optional. Without `REDIS_URL`, or while Redis is down, each server counts in memory and serves its own people. It isn't used as a cache: nothing has been measured to be slow enough to justify handling stale data.
@@ -412,7 +412,7 @@ REST gives each write a clear result, status code, file upload support and one p
 
 Each record says what the problem was, what else was possible, what was chosen and why, what it costs, how it was checked, and what would change the decision. These three were added in December 2026 with an AI coding assistant.
 
-**What is live and what isn't:** GraphQL runs on the live site. Redis is built and tested, but the live server has no `REDIS_URL` yet, so it counts logins in memory. Docker is for local use only.
+**What is live and what isn't:** GraphQL and Redis both run on the live site. Redis is on Render's free plan, reachable only from inside Render. There is still one server, so today its real use is the login limit; passing live events between servers is ready for a second one. Docker is for local use only.
 
 ### GraphQL for reading profiles
 
@@ -436,10 +436,12 @@ Each record says what the problem was, what else was possible, what was chosen a
 - **Why the counter is one transaction:** `INCR`, `PEXPIRE NX` and `PTTL` are sent together. If the server stopped between adding one and setting the end time, the counter would never expire and the person could be locked out for good. `NX` sets the end time only once, so new tries don't extend the wait.
 - **Why it's optional:** Redis improves the app but shouldn't be able to take it down. If it's missing or stops, each server counts in memory and serves its own people. A login limit that is briefly weaker is better than nobody being able to log in.
 - **Why commands fail at once while disconnected:** by default the Redis client queues commands until it reconnects, which would leave a login hanging.
-- **Why it isn't a cache:** no measurement shows a slow query that needs one, and a cache brings a new problem, showing old data.
+- **Why it isn't a cache:** caching is Redis's best-known use, but not its only one. A cache keeps a copy of data that is slow to fetch. Here nothing has been measured as slow, most screens show live data, and a copy that isn't cleared at the right moment would show old messages or let a blocked person through.
+- **Why losing its data is fine:** the free plan keeps everything in memory, so a restart of Redis itself clears the counts. That only gives someone fresh login tries. Messages and accounts are in MongoDB.
+- **Why `noeviction`:** if memory ever filled up, Redis refuses new writes instead of quietly dropping counters, and the server then counts in memory.
 - **Cost:** another service to run, and two paths to test. While Redis is down, live events don't cross servers; people see those messages when they next load the chat.
 - **Checked by:** `server/test/redis.test.js`, which starts two real servers and cuts the Redis connection midway.
-- **Reconsider when:** a second server is added (set `REDIS_URL`), or measurements show a slow, often repeated query.
+- **Reconsider when:** a second server is added, or measurements show a slow, often repeated query.
 
 ### Docker for running it locally
 
@@ -466,6 +468,8 @@ Each record says what the problem was, what else was possible, what was chosen a
 | What is the N+1 problem, and do you have it? | One query per item in a list. No: each request reads one profile with a fixed number of lookups. |
 | Why does GraphQL use POST for reading? | The query goes in the body. It also means the server's check on which website sent a request covers it. |
 | Why does an unknown profile return `null` and not an error? | "Nobody has this ID" is a normal answer. The page shows "Nobody here", and keeps "try again" for real failures. |
+| Isn't Redis for caching? | That's one use. It's a fast shared store in memory, also used for counters, rate limits, sessions, queues and messages between servers. Here it does rate limiting and messaging. |
+| Where would you add a cache first? | Public profiles: read often, changed rarely. Keep them for a minute and clear them when the person edits their profile or pins a Mumble. Only after measuring that they're slow. |
 | Is Redis pub/sub reliable? | No, it forgets messages nobody receives. That's fine here, because every message is saved in MongoDB first and Redis only announces it. |
 | Fail open or fail closed? | Open, but not fully: without Redis the limit still works in each server's memory. |
 | Would two servers work right now? | The code is ready and tested with two. The host must also support it: Socket.IO's fallback needs a visitor to stay on one server. |
@@ -623,7 +627,7 @@ None of these limits has been load tested, so there are no measured user numbers
 
 **How do you protect a GraphQL endpoint?** It needs the same login cookie, has no mutations, doesn't expose private fields, and limits query size so nobody can ask for fifty profiles at once. The schema has no loops, so queries can't nest endlessly.
 
-**What do you use Redis for?** It's built and tested, but not switched on for the live site, which has one server. Counting login tries and passing live events between servers. Both are shared, short-lived data that MongoDB would be a poor fit for.
+**What do you use Redis for?** Not for caching. Counting login tries and passing live events between servers. Both are shared, short-lived data that MongoDB would be a poor fit for.
 
 **What if Redis goes down?** Logins fall back to counting in memory and live events still reach people on the same server. A test cuts the connection midway to prove it. While building this, it turned out that the adapter doesn't catch failed sends, which can crash a Node server, so those are caught.
 

@@ -63,10 +63,13 @@ EchoRealm uses hard-edged cards and buttons, thick borders, flat solid colors, a
 | Area | Technologies |
 |---|---|
 | **Frontend** | Next.js 16 (App Router), React 19, TypeScript, Redux Toolkit, Tailwind CSS 4, shadcn/ui |
-| **Backend** | Node.js, Express 4, JWT in an HTTP-only cookie |
+| **Backend** | Node.js, Express 4 REST API, GraphQL for reading profiles, JWT in an HTTP-only cookie |
 | **Database** | MongoDB with Mongoose |
 | **Real-time** | Socket.IO |
+| **Redis** | Login limits, and live events between servers |
 | **Media** | Cloudinary, Multer |
+| **Running it** | Docker Compose for local use; Vercel (website) and Render (server) for the live site |
+| **Tests** | 62 automatic tests with Node's built-in runner |
 
 ---
 
