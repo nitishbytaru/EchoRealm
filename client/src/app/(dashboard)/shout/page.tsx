@@ -7,7 +7,6 @@ import { X, EyeOff } from "lucide-react";
 import moment from "moment";
 import { chipColor } from "@/components/chat/ChatMessage";
 import Link from "next/link";
-import { toast } from "@/hooks/use-toast";
 
 import socket from "@/sockets/socket";
 import { getEchoShoutsApi } from "@/api/echo_shout.api";
@@ -19,15 +18,19 @@ import { useInputValidation } from "@/hooks/useInputValidation";
 import {
   addEchoShoutMessage,
   addOlderShouts,
-  setEchoShoutMessages,
+  refreshEchoShoutMessages, setEchoShoutMessages,
   setPaginationDetails,
 } from "@/store/slices/echo_shout.slice";
 import { RootState } from "@/store/store";
 import { Input } from "@/components/ui/input";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import LoadError from "@/components/LoadError";
+import OlderMessages from "@/components/chat/OlderMessages";
 import ShoutLoading from "./components/ShoutLoading";
 import PageHeader from "@/components/PageHeader";
 import { ShoutLines, Sparkle, TypingBubble } from "@/components/brand/BrandMarks";
+
+const PAGE_SIZE = 20;
 
 export default function EchoShoutPage() {
   const dispatch = useDispatch();
@@ -37,22 +40,18 @@ export default function EchoShoutPage() {
 
   const [mentions, setMentions] = useState<any[]>([]);
   const [selectSearchBar, setSelectSearchBar] = useState(false);
-  const [shouldScrollToBottom, setShouldScrollToBottom] = useState(true);
-
-  const loading = useRef(false);
   const shoutScrollRef = useRef<HTMLDivElement | null>(null);
 
-  const [isFetching, setIsFetching] = useState(false);
-  const [gettingOldMessages, setGettingOldMessages] = useState(false);
+  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [reloadKey, setReloadKey] = useState(0);
 
   const search = useInputValidation("");
-  const searchResults = useDebouncedSearchResults(search.value);
+  const { results: searchResults, isSearching } = useDebouncedSearchResults(search.value);
 
   // Listen for new messages
   useEffect(() => {
     const handleNewMessage = (latestMessage: any) => {
       dispatch(addEchoShoutMessage(latestMessage));
-      setShouldScrollToBottom(true);
     };
 
     socket.on("send_latest_echoShout_message", handleNewMessage);
@@ -62,33 +61,38 @@ export default function EchoShoutPage() {
     };
   }, [dispatch]);
 
-  // Fetch messages on mount
+  // Load on opening, and again after a lost connection.
   useEffect(() => {
-    const fetchMessages = async () => {
+    let cancelled = false;
+    const load = async (isRefresh = false) => {
       try {
-        setIsFetching(true);
-        const response = await getEchoShoutsApi();
-        dispatch(setEchoShoutMessages(response?.data?.messages || []));
-        dispatch(
-          setPaginationDetails({
-            hasMoreMessages: response.data.hasMoreMessages,
-            currentPage: response.data.page,
-          })
-        );
-        setShouldScrollToBottom(true);
-      } catch (error) {
-        console.error("Error fetching messages:", error);
-        toast.error("We couldn't load EchoShout. Refresh to try again.");
-      } finally {
-        setIsFetching(false);
+        const { data } = await getEchoShoutsApi(1, PAGE_SIZE);
+        if (cancelled) return;
+        const latest = { messages: data?.messages || [], hasMoreMessages: Boolean(data?.hasMoreMessages) };
+        if (isRefresh) dispatch(refreshEchoShoutMessages(latest)); // keeps your place in older posts
+        else {
+          dispatch(setEchoShoutMessages(latest.messages));
+          dispatch(setPaginationDetails({ hasMoreMessages: latest.hasMoreMessages, currentPage: 1 }));
+        }
+        setStatus("ready");
+      } catch {
+        if (!cancelled && !isRefresh) setStatus("error");
       }
     };
+    const refresh = () => load(true);
 
-    fetchMessages();
-  }, [dispatch]);
+    load();
+    socket.io.on("reconnect", refresh);
+    return () => {
+      cancelled = true;
+      socket.io.off("reconnect", refresh);
+    };
+  }, [dispatch, reloadKey]);
 
   const sendShout = async (data: FormData) => {
-    await sendEchoShoutMessage(mentions, data);
+    const response = await sendEchoShoutMessage(mentions, data);
+    // Shown from the reply too, so it appears even if the live connection is down.
+    dispatch(addEchoShoutMessage(response.data.latestEchoShoutMessage));
     setMentions([]);
     setSelectSearchBar(false);
   };
@@ -98,53 +102,12 @@ export default function EchoShoutPage() {
     setSelectSearchBar(false);
   }
 
-  // Load older messages on scroll
-  useEffect(() => {
-    const loadOlderMessages = async () => {
-      if (!pagination?.hasMoreMessages || loading.current) return;
-
-      loading.current = true;
-      const nextPage = (pagination?.currentPage || 1) + 1;
-      try {
-        setGettingOldMessages(true);
-        const response = await getEchoShoutsApi(nextPage);
-
-        if (response?.data?.messages) {
-          dispatch(addOlderShouts(response.data.messages));
-          dispatch(
-            setPaginationDetails({
-              hasMoreMessages: response.data.hasMoreMessages,
-              currentPage: nextPage,
-            })
-          );
-        }
-      } catch (error) {
-        console.error("Error loading older messages:", error);
-      } finally {
-        setGettingOldMessages(false);
-        loading.current = false;
-      }
-    };
-
-    const scrollElement = shoutScrollRef.current;
-
-    const handleScroll = () => {
-      if (scrollElement && scrollElement.scrollTop === 0) {
-        setShouldScrollToBottom(false);
-        loadOlderMessages();
-      }
-    };
-
-    if (scrollElement) {
-      scrollElement.addEventListener("scroll", handleScroll);
-    }
-
-    return () => {
-      if (scrollElement) {
-        scrollElement.removeEventListener("scroll", handleScroll);
-      }
-    };
-  }, [pagination, dispatch, messages]);
+  const loadOlder = async () => {
+    const nextPage = (pagination?.currentPage || 1) + 1;
+    const { data } = await getEchoShoutsApi(nextPage, PAGE_SIZE);
+    dispatch(addOlderShouts(data?.messages || []));
+    dispatch(setPaginationDetails({ hasMoreMessages: Boolean(data?.hasMoreMessages), currentPage: nextPage }));
+  };
 
   const identityLabel = user?.isAnonymous ? "Posting anonymously" : `Posting as @${user?.username}`;
 
@@ -152,7 +115,7 @@ export default function EchoShoutPage() {
   const recentShouters: { name: string; time: string; isMe: boolean }[] = [];
   for (const msg of [...(messages || [])].reverse()) {
     if (!msg?.sender || recentShouters.some((s) => s.name === msg.sender)) continue;
-    recentShouters.push({ name: msg.sender, time: msg.updatedAt, isMe: msg.sender === user?.username });
+    recentShouters.push({ name: msg.sender, time: msg.createdAt, isMe: msg.sender === user?.username });
     if (recentShouters.length === 5) break;
   }
 
@@ -169,14 +132,30 @@ export default function EchoShoutPage() {
         />
 
         <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border-2 border-[var(--nb-border-color)] bg-card shadow-[var(--nb-shadow)]">
-          {isFetching ? (
+          {status === "loading" ? (
             <ShoutLoading />
+          ) : status === "error" ? (
+            <LoadError
+              what="EchoShout"
+              className="flex-1 border-0"
+              onRetry={() => {
+                setStatus("loading");
+                setReloadKey((k) => k + 1);
+              }}
+            />
           ) : (
             <ChatHistoryBox
               shoutScrollRef={shoutScrollRef}
-              shouldScrollToBottom={shouldScrollToBottom}
               messages={messages}
-              gettingOldMessages={gettingOldMessages}
+              older={
+                <OlderMessages
+                  scrollRef={shoutScrollRef}
+                  hasMore={Boolean(pagination?.hasMoreMessages)}
+                  load={loadOlder}
+                  label="Load older shouts"
+                  loadingLabel="Digging up older shouts…"
+                />
+              }
             />
           )}
 
@@ -216,6 +195,9 @@ export default function EchoShoutPage() {
                     }}
                     className="text-base md:text-sm"
                   />
+                  {search.value.trim() && searchResults.length === 0 && (
+                    <p className="mt-2 p-2 text-sm font-medium text-muted-foreground">{isSearching ? "Searching…" : "Nobody by that name."}</p>
+                  )}
                   {searchResults?.length > 0 && (
                     <ul className="mt-2 max-h-40 space-y-1 overflow-y-auto hide-scrollBar">
                       {searchResults.map(({ user: candidate }) => (
@@ -266,7 +248,7 @@ export default function EchoShoutPage() {
 
               <MessageBar
                 onSend={sendShout}
-                placeholder="Shout something, or type @ to mention"
+                placeholder="Shout or @mention"
                 sendLabel="Post to EchoShout"
                 onMentionTrigger={() => setSelectSearchBar(true)}
                 leading={
@@ -307,12 +289,11 @@ export default function EchoShoutPage() {
       {/* Right rail */}
       <aside aria-label="About EchoShout" className="nb-stagger hidden min-h-0 flex-col gap-5 [--nb-stagger-start:120ms] lg:flex">
         <PageHeader
-          as="h2"
           title="Everyone hears"
           sticker="this."
           stickerFill="bg-secondary"
           description="One room for everybody. Keep it short and loud."
-          className="[&_h2]:text-3xl"
+          className="[&_h1]:text-3xl"
         />
         <div className="relative rounded-2xl border-2 border-[var(--nb-border-color)] bg-secondary p-4 text-on-color shadow-[var(--nb-shadow-sm)]">
           <ShoutLines className="absolute -top-4 -left-5 w-10 rotate-[200deg]" />

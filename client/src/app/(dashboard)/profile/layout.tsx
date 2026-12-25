@@ -46,7 +46,7 @@ export default function ProfileLayout({ children }: ProfileLayoutProps) {
   const pathname = usePathname();
   const { logout, isLoggingOut } = useLogout();
   const { user } = useSelector((state: RootState) => state.auth);
-  const { badgeOfPendingRequests } = useSelector((state: RootState) => state.user);
+  const badgeOfPendingRequests = useSelector((state: RootState) => state.user.myFriendRequests.length);
   const [stats, setStats] = useState<{ friends: number; likes: number } | null>(null);
   const tabsRef = useRef<HTMLElement | null>(null);
   const prevTabPath = useRef<string | null>(null);
@@ -155,7 +155,7 @@ export default function ProfileLayout({ children }: ProfileLayoutProps) {
       {pathname === "/profile/edit" && (
         <section
           aria-label="Your profile"
-          className="nb-sticker-in relative grid overflow-hidden rounded-2xl border-2 border-[var(--nb-border-color)] bg-card shadow-[var(--nb-shadow)] sm:grid-cols-[13rem_minmax(0,1fr)] lg:grid-cols-[15rem_minmax(0,1fr)]"
+          className="nb-sticker-in relative grid grid-cols-1 overflow-hidden rounded-2xl border-2 border-[var(--nb-border-color)] bg-card shadow-[var(--nb-shadow)] sm:grid-cols-[13rem_minmax(0,1fr)] lg:grid-cols-[15rem_minmax(0,1fr)]"
         >
           {/* Photo panel */}
           <div className="relative flex items-center justify-center overflow-hidden border-b-2 border-[var(--nb-line)] bg-nb-accent py-5 sm:border-r-2 sm:border-b-0 sm:py-8">
@@ -178,7 +178,7 @@ export default function ProfileLayout({ children }: ProfileLayoutProps) {
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div className="min-w-0">
                 <h1 className="min-w-0 text-4xl leading-none font-extrabold tracking-tight text-foreground sm:text-5xl">
-                  <span className="block truncate">{user?.username ?? ""}</span>
+                  <span className="block truncate" title={user?.username}>{user?.username ?? ""}</span>
                 </h1>
                 <span className="sr-only">@{user?.username}</span>
                 <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -198,8 +198,8 @@ export default function ProfileLayout({ children }: ProfileLayoutProps) {
                   </span>
                 </div>
               </div>
-              <div className="flex shrink-0 flex-wrap gap-2">
-                <Link href="/profile/edit" className={buttonVariants({ variant: "default" })}>
+              <div className="flex flex-wrap gap-2">
+                <Link href="#account-heading" className={buttonVariants({ variant: "default" })}>
                   <Pencil className="h-4 w-4" aria-hidden="true" />
                   Edit profile
                 </Link>
@@ -217,7 +217,7 @@ export default function ProfileLayout({ children }: ProfileLayoutProps) {
             </div>
   
             {/* Stats */}
-            <dl className="grid grid-cols-3 gap-3 sm:max-w-lg">
+            <div className="grid grid-cols-3 gap-3 sm:max-w-lg">
               {statTiles.map((tile, i) => {
                 const Icon = tile.icon;
                 const body = (
@@ -226,9 +226,9 @@ export default function ProfileLayout({ children }: ProfileLayoutProps) {
                       <Icon className="size-4.5" />
                     </span>
                     <span className="min-w-0">
-                      <dd className="text-2xl leading-none font-extrabold text-foreground">
+                      <span className="block text-2xl leading-none font-extrabold text-foreground">
                         {tile.value === undefined ? (
-                          <span className="inline-flex h-6 items-center gap-1" aria-label="Loading">
+                          <span className="inline-flex h-6 items-center gap-1" role="img" aria-label="Loading">
                             <span className="auth-dot !size-1.5 !bg-[var(--nb-border-color)]" />
                             <span className="auth-dot !size-1.5 !bg-[var(--nb-border-color)]" />
                             <span className="auth-dot !size-1.5 !bg-[var(--nb-border-color)]" />
@@ -236,8 +236,8 @@ export default function ProfileLayout({ children }: ProfileLayoutProps) {
                         ) : (
                           <CountUp value={tile.value} />
                         )}
-                      </dd>
-                      <dt className="mt-1 truncate text-xs font-bold uppercase tracking-wide text-muted-foreground">{tile.label}</dt>
+                      </span>
+                      <span className="block mt-1 truncate text-xs font-bold uppercase tracking-wide text-muted-foreground">{tile.label}</span>
                     </span>
                   </>
                 );
@@ -255,7 +255,7 @@ export default function ProfileLayout({ children }: ProfileLayoutProps) {
                   </div>
                 );
               })}
-            </dl>
+            </div>
           </div>
         </section>
       )}

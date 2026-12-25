@@ -1,12 +1,13 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { toast } from "@/hooks/use-toast";
 import { X } from "lucide-react";
 
 import { updateMembersInGroupApi } from "@/api/echo_link.api";
-import { addToMyPrivateChatRooms } from "@/store/slices/echo_link.slice";
+import { addToMyPrivateChatRooms, setSelectedChat } from "@/store/slices/echo_link.slice";
+import { errorMessage } from "@/lib/api";
 import { RootState } from "@/store/store";
 import {
   Dialog,
@@ -27,16 +28,11 @@ export const RemoveFromGroupDialog: React.FC<RemoveFromGroupDialogProps> = ({
   onOpenChange,
 }) => {
   const dispatch = useDispatch();
+  const { user } = useSelector((state: RootState) => state.auth);
   const { selectedChat } = useSelector((state: RootState) => state.echoLink);
 
-  const [groupMembers, setGroupMembers] = useState<any[]>([]);
+  const [groupMembers, setGroupMembers] = useState<any[]>(selectedChat?.groupChatRoomMembers || []);
   const [isPending, setIsPending] = useState(false);
-
-  useEffect(() => {
-    if (selectedChat?.groupChatRoomMembers) {
-      setGroupMembers(selectedChat.groupChatRoomMembers);
-    }
-  }, [selectedChat]);
 
   function removeGroupMember(userToRemove: any) {
     setGroupMembers((prevMembers) =>
@@ -54,12 +50,13 @@ export const RemoveFromGroupDialog: React.FC<RemoveFromGroupDialogProps> = ({
         groupId,
         groupMembers: groupMembers.map((m) => ({ id: m._id, username: m.username })),
       });
-      dispatch(addToMyPrivateChatRooms(response?.data?.newGroupDetails));
+      dispatch(addToMyPrivateChatRooms(response.data.newGroupDetails));
+      dispatch(setSelectedChat(response.data.newGroupDetails));
       toast.success("Group members updated successfully");
       onOpenChange(false);
     } catch (error) {
       console.error("Error removing from group:", error);
-      toast.error("Failed to update group members. Please try again.");
+      toast.error(errorMessage(error, "Failed to update group members. Please try again."));
     } finally {
       setIsPending(false);
     }
@@ -78,7 +75,7 @@ export const RemoveFromGroupDialog: React.FC<RemoveFromGroupDialogProps> = ({
           <p className="text-sm text-muted-foreground">Remove anyone you like below, then choose Update Group.</p>
 
           <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Group Members ({groupMembers.length})</label>
+            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Group Members ({groupMembers.length})</p>
             <div className="bg-muted border-2 border-[var(--nb-border-color)] rounded-xl max-h-60 overflow-y-auto p-2 space-y-1.5">
               {groupMembers.map((member) => (
                 <div
@@ -86,7 +83,8 @@ export const RemoveFromGroupDialog: React.FC<RemoveFromGroupDialogProps> = ({
                   className="flex items-center justify-between p-2 rounded-lg bg-background border-2 border-[var(--nb-border-color)]"
                 >
                   <span className="text-xs font-medium text-foreground">@{member.username}</span>
-                  <Button
+                  {/* The admin (you) always stays */}
+                  {member._id === user?._id ? <span className="px-2 text-xs font-bold text-muted-foreground">Admin</span> : <Button
                     variant="ghost"
                     size="icon"
                     onClick={() => removeGroupMember(member)}
@@ -94,7 +92,7 @@ export const RemoveFromGroupDialog: React.FC<RemoveFromGroupDialogProps> = ({
                     className="text-nb-danger-text"
                   >
                     <X className="h-3.5 w-3.5" />
-                  </Button>
+                  </Button>}
                 </div>
               ))}
               {groupMembers.length === 0 && (

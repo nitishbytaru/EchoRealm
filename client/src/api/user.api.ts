@@ -20,7 +20,7 @@ export const searchUserByIdApi = async (userId: string) => {
 
 export const searchUsersApi = async (username: string) => {
   try {
-    return await api.get(`/api/user/search/username/${username}`);
+    return await api.get(`/api/user/search/username/${encodeURIComponent(username)}`);
   } catch (error) {
     console.error("Search Users Error:", error);
     throw error;

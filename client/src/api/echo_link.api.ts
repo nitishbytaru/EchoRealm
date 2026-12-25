@@ -48,7 +48,7 @@ export const markLatestMessageAsReadApi = async (uniqueChatId: string) => {
 
 export const searchEchoLinkFriendsApi = async (searchTerm: string) => {
   try {
-    const { data } = await api.get(`/api/echoLink/friends/search/${searchTerm}`);
+    const { data } = await api.get(`/api/echoLink/friends/search/${encodeURIComponent(searchTerm)}`);
     return data?.searchedUsers;
   } catch (error) {
     console.error("Search Echo Link Friends Error:", error);

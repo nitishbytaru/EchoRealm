@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { useSelector } from "react-redux";
+import { useDispatch, useSelector } from "react-redux";
 import { useRouter } from "next/navigation";
 import { toast } from "@/hooks/use-toast";
 import { ChevronLeft, MoreVertical, LogOut, UserPlus, UserMinus } from "lucide-react";
@@ -9,6 +9,7 @@ import Link from "next/link";
 
 import { leaveFromGroupChatApi } from "@/api/echo_link.api";
 import { truncateMessage } from "@/utils/helpers/micro_funcs";
+import { removeFromMyPrivateChatRooms } from "@/store/slices/echo_link.slice";
 import { RootState } from "@/store/store";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -32,6 +33,7 @@ export const GroupChatNav: React.FC<GroupChatNavProps> = ({
   setOpenRemoveFromGroup,
 }) => {
   const router = useRouter();
+  const dispatch = useDispatch();
   const { user } = useSelector((state: RootState) => state.auth);
   const { selectedChat } = useSelector((state: RootState) => state.echoLink);
 
@@ -42,6 +44,7 @@ export const GroupChatNav: React.FC<GroupChatNavProps> = ({
     try {
       setIsPendingOperation(true);
       await leaveFromGroupChatApi(selectedChat._id);
+      dispatch(removeFromMyPrivateChatRooms(selectedChat._id));
       toast.success("You left the group.");
       router.push("/links");
     } catch (error) {
@@ -73,7 +76,7 @@ export const GroupChatNav: React.FC<GroupChatNavProps> = ({
           </AvatarFallback>
         </Avatar>
         <div className="overflow-hidden">
-          <h3 className="text-sm font-bold text-foreground truncate">{selectedChat?.groupName || "Group Chat"}</h3>
+          <h1 className="text-sm font-bold text-foreground truncate">{selectedChat?.groupName || "Group Chat"}</h1>
           <p className="text-xs text-muted-foreground truncate font-medium" title={membersListStr}>
             {truncateMessage(membersListStr, 40)}
           </p>

@@ -1,4 +1,4 @@
-import { createSlice, PayloadAction } from "@reduxjs/toolkit";
+import { createAction, createSlice, PayloadAction } from "@reduxjs/toolkit";
 
 export interface User {
   _id: string;
@@ -28,9 +28,18 @@ const initialState: AuthState = {
   isChecked: true,
 };
 
+/** Clears everything about the signed-in person from every slice (see store.ts). */
+export const resetSession = createAction("session/reset");
+
 const authSlice = createSlice({
   name: "auth",
   initialState,
+  // The theme belongs to the device, so it stays.
+  extraReducers: (builder) =>
+    builder.addCase(resetSession, (state) => {
+      state.user = null;
+      state.isLoggedIn = false;
+    }),
   reducers: {
     setIsLoggedIn(state, action: PayloadAction<boolean>) {
       state.isLoggedIn = action.payload;

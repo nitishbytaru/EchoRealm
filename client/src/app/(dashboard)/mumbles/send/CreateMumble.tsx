@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { useSelector } from "react-redux";
 import { toast } from "@/hooks/use-toast";
 import { useRouter } from "next/navigation";
@@ -17,6 +17,8 @@ import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import PageHeader from "@/components/PageHeader";
 import Handle from "@/components/Handle";
+import { errorMessage } from "@/lib/api";
+import { newClientId } from "@/lib/clientId";
 import { cn } from "@/lib/utils";
 import MumbleNote from "../components/MumbleNote";
 
@@ -54,7 +56,9 @@ export const CreateMumble: React.FC<CreateMumbleProps> = ({ mumbleTo }) => {
   const [isPending, setIsPending] = useState(false);
   const search = useInputValidation("");
   const message = useInputValidation("");
-  const searchResults = useDebouncedSearchResults(search.value);
+  const { results: searchResults, isSearching } = useDebouncedSearchResults(search.value);
+  // Same ID while retrying one Mumble, so it's saved once even if the reply got lost.
+  const attempt = useRef<{ id: string; key: string } | null>(null);
 
   const recipients = (searchResults || [])
     .map((result: any) => result?.user)
@@ -70,7 +74,9 @@ export const CreateMumble: React.FC<CreateMumbleProps> = ({ mumbleTo }) => {
       try {
         setIsPending(true);
         const response = await searchUserByIdApi(mumbleTo);
-        setSelectedUser(response?.data?.searchedUser);
+        const person = response?.data?.searchedUser;
+        if (!person || person._id === user?._id) throw new Error("No such recipient");
+        setSelectedUser(person);
         search.clear();
       } catch (error) {
         console.error("Error fetching user:", error);
@@ -83,20 +89,23 @@ export const CreateMumble: React.FC<CreateMumbleProps> = ({ mumbleTo }) => {
   }, [mumbleTo]);
 
   const isOverLimit = message.value.length > CHARACTER_LIMIT;
-  const canSend = !isPending && !isOverLimit && Boolean(selectedUser) && message.value.trim().length > 0;
+  const canSend = !isPending && !isOverLimit && Boolean(selectedUser?.isAcceptingMumbles) && message.value.trim().length > 0;
 
   const sendCurrentMumble = async () => {
     if (!canSend) return;
     try {
       setIsPending(true);
-      await sendMumbleApi({ message: message.value, receiver: selectedUser._id, isAnonymous });
+      const key = JSON.stringify([message.value, selectedUser._id, isAnonymous]);
+      if (attempt.current?.key !== key) attempt.current = { id: newClientId(), key };
+      await sendMumbleApi({ message: message.value, receiver: selectedUser._id, isAnonymous, clientId: attempt.current.id });
+      attempt.current = null;
       toast.success(isAnonymous ? "Mumble sent anonymously." : "Mumble sent.");
       message.clear();
       setSelectedUser(null);
       router.push("/mumbles/send");
     } catch (error) {
       console.error("Error sending mumble:", error);
-      toast.error("That Mumble didn't send. It's still here, so you can try again.");
+      toast.error(errorMessage(error, "That Mumble didn't send. It's still here, so you can try again."));
     } finally {
       setIsPending(false);
     }
@@ -111,7 +120,7 @@ export const CreateMumble: React.FC<CreateMumbleProps> = ({ mumbleTo }) => {
     <div className="nb-stagger flex w-full flex-col gap-6 [--nb-stagger-start:100ms]">
       <PageHeader as="h2" title="Send a" sticker="Mumble" stickerFill="bg-nb-accent" description="A short, quiet note for one person. Up to 55 characters." />
 
-      <div className="nb-stagger grid items-start gap-8 xl:grid-cols-[minmax(0,1fr)_19rem] [--nb-stagger-start:160ms]">
+      <div className="nb-stagger grid grid-cols-1 items-start gap-8 xl:grid-cols-[minmax(0,1fr)_19rem] [--nb-stagger-start:160ms]">
       <div className="nb-stagger overflow-visible rounded-2xl border-2 border-[var(--nb-border-color)] bg-card shadow-[var(--nb-shadow)] [--nb-stagger-start:240ms]">
         {/* To */}
         <section className="relative p-5 sm:p-6">
@@ -126,7 +135,7 @@ export const CreateMumble: React.FC<CreateMumbleProps> = ({ mumbleTo }) => {
               </Avatar>
               <div className="min-w-0 flex-1">
                 <Handle name={selectedUser.username} className="max-w-full text-base" />
-                <p className="text-xs font-semibold text-muted-foreground">Takes Mumbles</p>
+                <p className="text-xs font-semibold text-muted-foreground">{selectedUser.isAcceptingMumbles ? "Takes Mumbles" : "Not taking Mumbles right now"}</p>
               </div>
               <Button
                 variant="outline"
@@ -175,7 +184,7 @@ export const CreateMumble: React.FC<CreateMumbleProps> = ({ mumbleTo }) => {
                     ))
                   ) : (
                     <li className="p-3 text-center text-sm font-medium text-muted-foreground">
-                      Nobody with that name is taking Mumbles.
+                      {isSearching ? "Searching…" : "Nobody with that name is taking Mumbles."}
                     </li>
                   )}
                 </ul>

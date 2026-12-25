@@ -9,6 +9,7 @@ import { useFileHandler } from "@/hooks/useFileHandler";
 import { useInputValidation } from "@/hooks/useInputValidation";
 import { createGroupChatApi, searchEchoLinkFriendsApi } from "@/api/echo_link.api";
 import { addToMyPrivateChatRooms } from "@/store/slices/echo_link.slice";
+import { errorMessage } from "@/lib/api";
 import { RootState } from "@/store/store";
 import {
   Dialog,
@@ -102,7 +103,7 @@ export const CreateGroupDialog: React.FC<CreateGroupDialogProps> = ({
       onOpenChange(false);
     } catch (error) {
       console.error("Error creating group:", error);
-      toast.error("Failed to create group. Please try again.");
+      toast.error(errorMessage(error, "Failed to create group. Please try again."));
     } finally {
       startTransitionGroup(false);
     }
@@ -120,8 +121,10 @@ export const CreateGroupDialog: React.FC<CreateGroupDialogProps> = ({
         <div className="space-y-4 py-2">
           {/* Group Name */}
           <div className="space-y-1.5">
-            <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Group Name</label>
+            <label htmlFor="group-name" className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Group Name</label>
             <Input
+              id="group-name"
+              maxLength={50}
               type="text"
               placeholder="Enter group name"
               value={groupName.value}
@@ -132,8 +135,9 @@ export const CreateGroupDialog: React.FC<CreateGroupDialogProps> = ({
 
           {/* Group Profile Photo */}
           <div className="space-y-1.5">
-            <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Group Picture (required)</label>
+            <label htmlFor="group-picture" className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Group Picture (required)</label>
             <Input
+              id="group-picture"
               type="file"
               accept="image/*"
               onChange={groupProfile.changeHandler}
@@ -143,10 +147,11 @@ export const CreateGroupDialog: React.FC<CreateGroupDialogProps> = ({
 
           {/* Search friends */}
           <div className="space-y-1.5 relative">
-            <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Add Group Members</label>
+            <label htmlFor="group-members" className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Add Group Members</label>
             <div className="relative">
               <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
               <Input
+                id="group-members"
                 type="text"
                 placeholder="Search friends..."
                 value={search.value}
@@ -192,21 +197,21 @@ export const CreateGroupDialog: React.FC<CreateGroupDialogProps> = ({
           {/* Current group members */}
           {groupMembers.length > 0 && (
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Selected Members ({groupMembers.length})</label>
+              <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Selected Members ({groupMembers.length})</p>
               <div className="flex flex-wrap gap-1.5 p-2 bg-muted/30 border rounded-xl max-h-24 overflow-y-auto">
                 {groupMembers.map((member) => (
                   <span
                     key={member.id}
-                    className="inline-flex items-center gap-1 bg-nb-accent/15 border border-[var(--nb-border-color)] text-nb-accent-text text-xs font-medium px-2 py-0.5 rounded-full"
+                    className="inline-flex items-center gap-1 bg-nb-accent/15 border border-[var(--nb-border-color)] text-nb-accent-text text-xs font-medium pl-3 pr-1 py-0.5 rounded-full"
                   >
                     @{member.username}
                     <button
                       type="button"
                       onClick={() => removeLocalGroupMember(member.id)}
                       aria-label={`Remove @${member.username}`}
-                      className="text-nb-accent-text hover:text-on-color"
+                      className="flex size-8 items-center justify-center text-nb-accent-text hover:text-foreground"
                     >
-                      <X className="h-3 w-3" />
+                      <X className="h-4 w-4" />
                     </button>
                   </span>
                 ))}
@@ -224,7 +229,7 @@ export const CreateGroupDialog: React.FC<CreateGroupDialogProps> = ({
           <Button
             onClick={createNewGroup}
             loading={isGroupPending}
-            disabled={!groupName.value || groupMembers.length === 0 || !groupProfile.file}
+            disabled={!groupName.value.trim() || groupMembers.length === 0 || !groupProfile.file}
             className=" text-xs px-4 rounded-lg h-9 tap-interactive"
           >
             Create Group

@@ -63,7 +63,7 @@ export default function BlockedUsersPage() {
   return (
     <div className="nb-stagger space-y-4 [--nb-stagger-start:150ms]">
       <PageHeader
-        as="h2"
+        
         title="Blocked"
         sticker="people"
         stickerFill="bg-primary"

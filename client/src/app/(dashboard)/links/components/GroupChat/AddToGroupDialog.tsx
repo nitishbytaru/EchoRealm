@@ -7,7 +7,8 @@ import { Search, Plus, X } from "lucide-react";
 
 import { useInputValidation } from "@/hooks/useInputValidation";
 import { updateMembersInGroupApi, searchEchoLinkFriendsApi } from "@/api/echo_link.api";
-import { addToMyPrivateChatRooms } from "@/store/slices/echo_link.slice";
+import { addToMyPrivateChatRooms, setSelectedChat } from "@/store/slices/echo_link.slice";
+import { errorMessage } from "@/lib/api";
 import { RootState } from "@/store/store";
 import {
   Dialog,
@@ -35,20 +36,12 @@ export const AddToGroupDialog: React.FC<AddToGroupDialogProps> = ({
 
   const search = useInputValidation("");
 
-  const [groupMembers, setGroupMembers] = useState<any[]>([]);
+  // Mounted each time it opens, so a cancelled change doesn't come back.
+  const [groupMembers, setGroupMembers] = useState<any[]>(() =>
+    (selectedChat?.groupChatRoomMembers || []).map((m: any) => ({ id: m._id, username: m.username }))
+  );
   const [searchResults, setSearchResults] = useState<any[]>([]);
   const [isPending, setIsPending] = useState(false);
-
-  useEffect(() => {
-    if (selectedChat?.groupChatRoomMembers) {
-      // Map members to the format expected
-      const initial = selectedChat.groupChatRoomMembers.map((m: any) => ({
-        id: m._id || m.id,
-        username: m.username,
-      }));
-      setGroupMembers(initial);
-    }
-  }, [selectedChat]);
 
   useEffect(() => {
     const delayDebounceFn = setTimeout(() => {
@@ -90,12 +83,13 @@ export const AddToGroupDialog: React.FC<AddToGroupDialogProps> = ({
         groupId,
         groupMembers,
       });
-      dispatch(addToMyPrivateChatRooms(response?.data?.newGroupDetails));
+      dispatch(addToMyPrivateChatRooms(response.data.newGroupDetails));
+      dispatch(setSelectedChat(response.data.newGroupDetails));
       toast.success("Group members updated successfully");
       onOpenChange(false);
     } catch (error) {
       console.error("Error adding group members:", error);
-      toast.error("Failed to add group members. Please try again.");
+      toast.error(errorMessage(error, "Failed to add group members. Please try again."));
     } finally {
       setIsPending(false);
     }
@@ -113,10 +107,11 @@ export const AddToGroupDialog: React.FC<AddToGroupDialogProps> = ({
         <div className="space-y-4 py-2">
           {/* Search Users */}
           <div className="space-y-1.5 relative">
-            <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Search users to add</label>
+            <label htmlFor="group-add-search" className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Search users to add</label>
             <div className="relative">
               <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground/75" />
               <Input
+                id="group-add-search"
                 type="text"
                 placeholder="Search friends..."
                 value={search.value}
@@ -161,22 +156,22 @@ export const AddToGroupDialog: React.FC<AddToGroupDialogProps> = ({
 
           {/* Current group members */}
           <div className="space-y-1.5">
-            <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Selected Members ({groupMembers.length})</label>
+            <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Selected Members ({groupMembers.length})</p>
             <div className="flex flex-wrap gap-1.5 p-2 bg-muted border-2 border-[var(--nb-border-color)] rounded-xl max-h-40 overflow-y-auto">
               {groupMembers.map((member) => (
                 <span
                   key={member.id}
-                  className="inline-flex items-center gap-1 bg-nb-accent/15 border border-[var(--nb-border-color)] text-nb-accent-text text-xs font-medium px-2 py-0.5 rounded-full"
+                  className="inline-flex items-center gap-1 bg-nb-accent/15 border border-[var(--nb-border-color)] text-nb-accent-text text-xs font-medium pl-3 pr-1 py-0.5 rounded-full"
                 >
                   @{member.username}
-                  <button
+                  {member.id !== user?._id && <button
                     type="button"
                     onClick={() => removeLocalGroupMember(member.id)}
                       aria-label={`Remove @${member.username}`}
-                    className="text-nb-accent-text hover:text-foreground"
+                    className="flex size-8 items-center justify-center text-nb-accent-text hover:text-foreground"
                   >
-                    <X className="h-3 w-3" />
-                  </button>
+                    <X className="h-4 w-4" />
+                  </button>}
                 </span>
               ))}
             </div>

@@ -14,6 +14,7 @@ import { clearChatApi, deleteChatRoomApi } from "@/api/echo_link.api";
 import { handleRemoveOrBlockMyFriendApi } from "@/api/friends.api";
 import { createUniquechatRoom } from "@/utils/helpers/micro_funcs";
 import {
+  clearRoomPreview,
   removeFromMyPrivateChatRooms,
   setPrivateMessages,
 } from "@/store/slices/echo_link.slice";
@@ -52,6 +53,7 @@ export const PrivateChatNav: React.FC<PrivateChatNavProps> = ({
       setIsPendingOperation(true);
       await clearChatApi(uniqueRoomId);
       dispatch(setPrivateMessages([]));
+      dispatch(clearRoomPreview(selectedChat._id));
       toast.success("Chat cleared.");
     } catch (error) {
       console.error("Error clearing chat:", error);
@@ -66,7 +68,7 @@ export const PrivateChatNav: React.FC<PrivateChatNavProps> = ({
       setIsPendingOperation(true);
       await deleteChatRoomApi(uniqueRoomId);
       toast.success("Chat deleted.");
-      dispatch(removeFromMyPrivateChatRooms(uniqueRoomId));
+      dispatch(removeFromMyPrivateChatRooms(selectedChat._id));
       router.push("/links");
     } catch (error) {
       console.error("Error deleting chat room:", error);
@@ -86,7 +88,7 @@ export const PrivateChatNav: React.FC<PrivateChatNavProps> = ({
         action: "block",
       });
       toast.success(response?.data?.message || "User blocked.");
-      dispatch(removeFromMyPrivateChatRooms(uniqueRoomId));
+      dispatch(removeFromMyPrivateChatRooms(selectedChat._id));
       router.push("/links");
     } catch (error) {
       console.error("Error blocking sender:", error);
@@ -113,9 +115,9 @@ export const PrivateChatNav: React.FC<PrivateChatNavProps> = ({
               </AvatarFallback>
             </Avatar>
           </span>
-          <h3 className="min-w-0 text-foreground">
+          <h1 className="min-w-0 text-foreground">
             {selectedChat?.username ? <Handle name={selectedChat.username} className="max-w-full text-xl" /> : "Unknown"}
-          </h3>
+          </h1>
         </Link>
       </div>
 

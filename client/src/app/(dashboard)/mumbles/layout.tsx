@@ -11,7 +11,8 @@ import { cn } from "@/lib/utils";
 
 export default function MumblesLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { unReadMumbles, Mumbles } = useSelector((state: RootState) => state.echoMumble);
+  const { Mumbles } = useSelector((state: RootState) => state.echoMumble);
+  const unReadMumbles = Mumbles.filter((m: any) => m?.mumbleStatus !== "read").length;
   const pinned = (Mumbles || []).filter((m: any) => m?.pinned).length;
   const total = (Mumbles || []).length;
 

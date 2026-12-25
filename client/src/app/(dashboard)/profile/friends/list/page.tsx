@@ -118,7 +118,7 @@ export default function MyFriendsPage() {
   return (
     <div className="nb-stagger space-y-4 [--nb-stagger-start:150ms]">
       <PageHeader
-        as="h2"
+        
         title="Your"
         sticker="friends"
         stickerFill="bg-primary"
@@ -228,7 +228,7 @@ export default function MyFriendsPage() {
                 <Link
                   href={`/links/${friend._id}`}
                   className="group/last mb-3 block text-left"
-                  aria-label={last ? `Last message with @${friend.username}: ${last.message || "an image"}` : `Say hi to @${friend.username}`}
+                  aria-label={last ? undefined : `Say hi to @${friend.username}`}
                 >
                   <span
                     className={cn(

@@ -1,17 +1,13 @@
-import { KeyboardEvent, RefObject } from "react";
+import { KeyboardEvent } from "react";
 import { sendEchoShoutApi } from "@/api/echo_shout.api";
 import { markLatestMessageAsReadApi } from "@/api/echo_link.api";
 
 export const handleKeyPress = (e: KeyboardEvent<HTMLTextAreaElement | HTMLInputElement>, executableFunction: () => void) => {
-  if (e.key === "Enter" && !e.shiftKey) {
+  // Enter also confirms a word in Japanese, Chinese and Korean keyboards; that isn't a send.
+  if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
     e.preventDefault();
     executableFunction();
   }
-};
-
-//these are used to scroll down automatically
-export const scrollToBottom = (messagesEndRef: RefObject<HTMLElement | null>) => {
-  messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
 };
 
 // Helper function to truncate message with ellipsis if it exceeds max length
@@ -50,7 +46,7 @@ export const sendEchoShoutMessage = async (mentions: any[], data: FormData) => {
   if (mentions.length > 0) {
     data.append("mentions", JSON.stringify(mentions));
   }
-  await sendEchoShoutApi(data);
+  return await sendEchoShoutApi(data);
 };
 
 // to mark the latest message as read

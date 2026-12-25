@@ -197,7 +197,7 @@ function Hero({ ctaHref, ctaText }: { ctaHref: string; ctaText: string }) {
   };
 
   return (
-    <section className="relative mx-auto grid max-w-6xl items-center gap-12 px-4 pt-10 pb-16 sm:px-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:pt-16 lg:pb-24">
+    <section className="relative mx-auto grid grid-cols-1 max-w-6xl items-center gap-12 px-4 pt-10 pb-16 sm:px-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:pt-16 lg:pb-24">
       {/* Copy */}
       <div className="relative z-10">
         <span className="lp-pop inline-flex -rotate-2 items-center gap-2 rounded-xl border-2 border-[var(--nb-border-color)] bg-card px-3 py-1.5 text-sm font-bold shadow-[var(--nb-shadow-sm)]">
@@ -347,7 +347,7 @@ function SpacesTour() {
         {SPACES.map((s, i) => {
           const Icon = s.icon;
           return (
-            <article key={s.key} className={cn("grid items-center gap-10 lg:grid-cols-2", i % 2 && "lg:[&>*:first-child]:order-2")}>
+            <article key={s.key} className={cn("grid grid-cols-1 items-center gap-10 lg:grid-cols-2", i % 2 && "lg:[&>*:first-child]:order-2")}>
               <div className="lp-reveal lp-from-side" style={{ ["--side" as string]: i % 2 ? 1 : -1 }}>
                 <span className={cn("inline-flex size-14 -rotate-6 items-center justify-center rounded-2xl border-2 border-[var(--nb-border-color)] text-on-color shadow-[var(--nb-shadow-sm)]", s.fill)}>
                   <Icon className="size-7" aria-hidden="true" />
@@ -415,7 +415,7 @@ function ShoutDemo() {
 
   return (
     <section id="shout" className="relative scroll-mt-20 border-y-2 border-[var(--nb-border-color)] bg-secondary/15 py-24">
-      <div className="mx-auto grid max-w-6xl items-center gap-12 px-4 sm:px-6 lg:grid-cols-2">
+      <div className="mx-auto grid grid-cols-1 max-w-6xl items-center gap-12 px-4 sm:px-6 lg:grid-cols-2">
         <div className="lp-reveal">
           <span className="inline-flex -rotate-3 items-center gap-1.5 rounded-lg border-2 border-[var(--nb-border-color)] bg-secondary px-2.5 py-1 text-sm font-extrabold text-on-color shadow-[2px_2px_0_var(--nb-shadow-color)]">
             <Zap className="size-4" aria-hidden="true" />
@@ -483,7 +483,7 @@ function MumbleDemo() {
 
   return (
     <section className="mx-auto max-w-6xl px-4 py-24 sm:px-6">
-      <div className="grid items-center gap-14 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 items-center gap-14 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <div className="lp-reveal relative order-2 flex justify-center lg:order-1">
           <div className="absolute -top-6 left-6">
             <MumbleMark className="w-28 -rotate-6" />
@@ -578,7 +578,7 @@ function Bento() {
       <h2 className="lp-reveal text-4xl font-extrabold tracking-tight sm:text-5xl">
         And the <span className="nb-sticker-word bg-nb-warning">little things.</span>
       </h2>
-      <div className="mt-12 grid gap-5 md:grid-cols-3">
+      <div className="mt-12 grid grid-cols-1 gap-5 md:grid-cols-3">
         {tiles.map((t, i) => {
           const Icon = t.icon;
           return (

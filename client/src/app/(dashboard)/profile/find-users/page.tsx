@@ -7,17 +7,16 @@ import { useRouter } from "next/navigation";
 import { toast } from "@/hooks/use-toast";
 import Link from "next/link";
 import { Search, UserPlus, UserCheck, Eye, MessageSquare, Clock, Send, SearchX } from "lucide-react";
-import PersonCard, { PeopleEmpty } from "@/components/people/PersonCard";
+import PersonCard, { PeopleEmpty, PersonGhosts } from "@/components/people/PersonCard";
 import { TypingBubble } from "@/components/brand/BrandMarks";
 import { cn } from "@/lib/utils";
 
-import socket from "@/sockets/socket";
+import { errorMessage } from "@/lib/api";
 import { sendFriendRequestApi } from "@/api/friends.api";
 import { useDebouncedSearchResults } from "@/hooks/useDebouncedSearchResults";
 import { useInputValidation } from "@/hooks/useInputValidation";
 import {
   setResultOfSearchedUsers,
-  setViewingProfileUserDetails,
   updateResultOfSearchedUsers,
 } from "@/store/slices/user.slice";
 import { RootState } from "@/store/store";
@@ -31,7 +30,7 @@ export default function FindUsersPage() {
   const { resultOfSearchedUsers } = useSelector((state: RootState) => state.user);
 
   const search = useInputValidation("");
-  const searchResults = useDebouncedSearchResults(search.value);
+  const { results: searchResults, isSearching, failed } = useDebouncedSearchResults(search.value);
   const [sendingId, setSendingId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -44,36 +43,25 @@ export default function FindUsersPage() {
       const response = await sendFriendRequestApi(selectedUser?._id);
       if (response?.data?.myFriendRequests) {
         dispatch(updateResultOfSearchedUsers(response?.data?.myFriendRequests));
-
-        socket.emit("friendRequestSent", {
-          senderDetails: {
-            senderId: user?._id,
-            senderAvatar: user?.avatar,
-            senderUsername: user?.username,
-            requestSeen: false,
-          },
-          recipientId: selectedUser._id,
-        });
       }
 
       toast.success(response?.data?.message || "Friend request sent!");
     } catch (error) {
       console.error("Error adding friend:", error);
-      toast.error("Couldn't send that request. Try again.");
+      toast.error(errorMessage(error, "Couldn't send that request. Try again."));
     } finally {
       setSendingId(null);
     }
   };
 
   const viewProfileFunc = (viewProfileUserId: string) => {
-    dispatch(setViewingProfileUserDetails(viewProfileUserId));
     router.push(`/profile/view/${viewProfileUserId}`);
   };
 
   return (
     <div className="nb-stagger space-y-4 [--nb-stagger-start:150ms]">
       <PageHeader
-        as="h2"
+        
         title="Find"
         sticker="people"
         stickerFill="bg-primary"
@@ -94,7 +82,11 @@ export default function FindUsersPage() {
         />
       </div>
 
-      {search.value ? (
+      {isSearching ? (
+        <PersonGhosts label="Searching" />
+      ) : failed ? (
+        <p role="alert" className="py-10 text-center text-sm font-bold text-nb-danger-text">We couldn&apos;t search just now. Check your connection and try again.</p>
+      ) : search.value.trim() ? (
         resultOfSearchedUsers?.length > 0 ? (
           <ul className="grid grid-cols-1 gap-6 pt-2 sm:grid-cols-2 xl:grid-cols-3">
             {resultOfSearchedUsers.map((currUser: any, index: number) => {

@@ -19,8 +19,8 @@ import {
   setMyFriendRequests,
   removeFromMyFriendRequests,
   addToMyFriendsList,
-  setViewingProfileUserDetails,
 } from "@/store/slices/user.slice";
+import { errorMessage } from "@/lib/api";
 import { RootState } from "@/store/store";
 import { Button, buttonVariants } from "@/components/ui/button";
 import LoadError from "@/components/LoadError";
@@ -41,9 +41,7 @@ export default function MyFriendRequestsPage() {
         setIsPending(true);
         setLoadError(false);
         const response = await fetchMyFriendRequestsApi();
-        if (response?.data?.requests) {
-          dispatch(setMyFriendRequests(response.data.requests));
-        }
+        dispatch(setMyFriendRequests(response?.data?.myFriendRequests || []));
       } catch (error) {
         console.error("Error fetching friend requests:", error);
         setLoadError(true);
@@ -80,21 +78,20 @@ export default function MyFriendRequestsPage() {
       toast.success(response?.data?.message || (willAccept ? "You're friends now." : "Request declined."));
     } catch (error) {
       console.error("Error handling friend request:", error);
-      toast.error("Couldn't update that request. Try again.");
+      toast.error(errorMessage(error, "Couldn't update that request. Try again."));
     } finally {
       setIsPending(false);
     }
   };
 
   const viewProfileFunc = (viewProfileUserId: string) => {
-    dispatch(setViewingProfileUserDetails(viewProfileUserId));
     router.push(`/profile/view/${viewProfileUserId}`);
   };
 
   return (
     <div className="nb-stagger space-y-4 [--nb-stagger-start:150ms]">
       <PageHeader
-        as="h2"
+        
         title="Friend"
         sticker="requests"
         stickerFill="bg-primary"

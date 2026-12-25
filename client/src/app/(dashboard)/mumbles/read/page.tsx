@@ -19,15 +19,14 @@ import {
   pinMumbleApi,
   setMumblesAsReadApi,
 } from "@/api/echo_mumble.api";
-import {
-  getBlockedUsersApi,
-  handleRemoveOrBlockMyFriendApi,
-} from "@/api/friends.api";
+import { handleRemoveOrBlockMyFriendApi } from "@/api/friends.api";
+import LoadError from "@/components/LoadError";
+import { errorMessage } from "@/lib/api";
 import {
   removeMumble,
   setMumbles,
   updateMumbles,
-  setUnReadMumbles,
+  markMumblesRead,
 } from "@/store/slices/echo_mumble.slice";
 import { RootState } from "@/store/store";
 import {
@@ -46,49 +45,35 @@ export default function ListenMumblesPage() {
   const dispatch = useDispatch();
   const router = useRouter();
 
-  const { user } = useSelector((state: RootState) => state.auth);
+  const userId = useSelector((state: RootState) => state.auth.user?._id);
   const { Mumbles } = useSelector(
     (state: RootState) => state.echoMumble
   );
 
-  const [isPending, setIsPending] = useState(false);
+  const [isPending, setIsPending] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
   const [pinBusy, setPinBusy] = useState<{ id: string; state: "pinning" | "unpinning" } | null>(null);
   const [mumbleToDelete, setMumbleToDelete] = useState<any>(null);
   const [senderToBlock, setSenderToBlock] = useState<any>(null);
 
   useEffect(() => {
-    const fetchMumblesAndBlocked = async () => {
-      if (!user) return;
+    const fetchMumbles = async () => {
+      if (!userId) return;
       try {
         setIsPending(true);
+        setLoadError(false);
         const response = await getMumblesApi();
-        const blockedUsersApiResponse = await getBlockedUsersApi();
-
-        const myMumbles = response?.data?.mumbles.filter((mumble: any) => {
-          return mumble.receiver?.toString() === user._id?.toString();
-        });
-
-        const blockedList = blockedUsersApiResponse?.data?.blockedUsers || [];
-        const responseMumbles = myMumbles?.filter(
-          (mumble: any) => !blockedList.includes(mumble?.sender)
-        );
-
-        dispatch(
-          setUnReadMumbles(
-            responseMumbles?.filter((mumble: any) => mumble.mumbleStatus !== "read")
-              .length || 0
-          )
-        );
-        dispatch(setMumbles(responseMumbles || []));
+        dispatch(setMumbles(response?.data?.mumbles || []));
       } catch (error) {
-        console.error("Error fetching mumbles or blocked users:", error);
-        toast.error("Failed to load mumbles.");
+        console.error("Error fetching mumbles:", error);
+        setLoadError(true);
       } finally {
         setIsPending(false);
       }
     };
-    fetchMumblesAndBlocked();
-  }, [dispatch, user]);
+    fetchMumbles();
+  }, [dispatch, userId, reloadKey]);
 
   // Mark new Mumbles as read when you leave the inbox (not every time the list changes,
   // e.g. after pinning or deleting one), and only if there's something unread.
@@ -101,7 +86,7 @@ export default function ListenMumblesPage() {
     return () => {
       if (unreadOnPage.current === 0) return;
       setMumblesAsReadApi()
-        .then(() => dispatch(setUnReadMumbles(0)))
+        .then(() => dispatch(markMumblesRead()))
         .catch((err) => {
           // Not shown to the user: the Mumbles stay unread and are marked next time.
           console.warn("Couldn't mark Mumbles as read; will try again next visit.", err);
@@ -139,21 +124,22 @@ export default function ListenMumblesPage() {
       }
     } catch (error) {
       console.error("Error pinning mumble:", error);
-      toast.error(mumble?.pinned ? "Couldn't unpin that Mumble." : "Couldn't pin that Mumble.");
+      toast.error(errorMessage(error, mumble?.pinned ? "Couldn't unpin that Mumble." : "Couldn't pin that Mumble."));
     } finally {
       setPinBusy(null);
     }
   };
 
-  const blockSenderApiFunc = async (mumbleId: string, senderId: string) => {
+  const blockSenderApiFunc = async (senderId: string) => {
     try {
       setIsPending(true);
-      dispatch(removeMumble(mumbleId));
       const response = await handleRemoveOrBlockMyFriendApi({
         friendId: senderId,
         action: "block",
       });
       if (response?.data) {
+        // Everything they sent goes, as it would after a reload.
+        dispatch(setMumbles(Mumbles.filter((m: any) => m?.sender?.senderId !== senderId)));
         toast.success(response.data?.message || "Sender blocked successfully.");
       }
     } catch (error) {
@@ -176,7 +162,9 @@ export default function ListenMumblesPage() {
         action={isPending && !isLoading ? <BusyBadge /> : undefined}
       />
 
-      {isLoading ? (
+      {loadError && Mumbles.length === 0 ? (
+        <LoadError what="your Mumbles" onRetry={() => setReloadKey((k) => k + 1)} />
+      ) : isLoading ? (
         <MumbleLoading />
       ) : Mumbles.length === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center py-10">
@@ -267,7 +255,7 @@ export default function ListenMumblesPage() {
         title={`Block @${senderToBlock?.sender?.username ?? "this person"}?`}
         description="They'll be removed from your friends and hidden from your search and inbox. You can unblock them under Blocked Users."
         confirmLabel="Block"
-        onConfirm={() => blockSenderApiFunc(senderToBlock._id, senderToBlock.sender.senderId)}
+        onConfirm={() => blockSenderApiFunc(senderToBlock.sender.senderId)}
       />
     </div>
   );

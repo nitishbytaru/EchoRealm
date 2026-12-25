@@ -1,15 +1,11 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { use } from "react";
 import ChatRooms from "../components/ChatRooms";
 import ChatBox from "../components/ChatBox";
 
-export default function LinkDetailPage() {
-  const scrollRef = useRef<HTMLDivElement | null>(null);
-
-  // States to pass down to manage pagination and scrolling
-  const [shouldScrollToBottom, setShouldScrollToBottom] = useState(true);
-  const [gettingOldMessages, setGettingOldMessages] = useState(false);
+export default function LinkDetailPage({ params }: { params: Promise<{ recieverId: string }> }) {
+  const { recieverId } = use(params);
 
   return (
     <div className="h-app w-full flex">
@@ -20,14 +16,9 @@ export default function LinkDetailPage() {
           <ChatRooms />
         </div>
 
-        {/* Right Side: Chat Box */}
-        <div className="bg-card border-2 border-[var(--nb-border-color)] shadow-[var(--nb-shadow)] rounded-2xl overflow-hidden flex flex-col">
-          <ChatBox
-            scrollRef={scrollRef}
-            shouldScrollToBottom={shouldScrollToBottom}
-            setShouldScrollToBottom={setShouldScrollToBottom}
-            gettingOldMessages={gettingOldMessages}
-          />
+        {/* Right Side: Chat Box. Keyed so one chat's messages and draft never carry over to another. */}
+        <div className="min-h-0 bg-card border-2 border-[var(--nb-border-color)] shadow-[var(--nb-shadow)] rounded-2xl overflow-hidden flex flex-col">
+          <ChatBox key={recieverId} recieverId={recieverId} />
         </div>
       </div>
     </div>

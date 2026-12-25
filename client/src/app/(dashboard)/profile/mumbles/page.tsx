@@ -76,7 +76,7 @@ export default function MyMumblesPage() {
   return (
     <div className="nb-stagger space-y-4 [--nb-stagger-start:150ms]">
       <PageHeader
-        as="h2"
+        
         title="Pinned"
         sticker="Mumbles"
         stickerFill="bg-primary"

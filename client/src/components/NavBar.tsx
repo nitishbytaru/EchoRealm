@@ -8,10 +8,8 @@ import { usePathname, useRouter } from "next/navigation";
 import { useDispatch, useSelector } from "react-redux";
 import { LogOut, Moon, Sun, Pin, Search, Settings, User, Users } from "lucide-react";
 
-import socket from "@/sockets/socket";
-import { useFriendRequests } from "@/hooks/useFriendRequests";
-import { useJoinRoomSocket } from "@/hooks/useJoinRoomSocket";
-import { useGetRequestsSocket } from "@/hooks/useGetRequestsSocket";
+import { useLiveUpdates } from "@/hooks/useLiveUpdates";
+import { isUnreadRoom } from "@/lib/chats";
 import { useLogout } from "@/hooks/useLogout";
 import CountBadge from "@/components/CountBadge";
 import { WORDMARK_SRC } from "@/components/brand/BrandMarks";
@@ -46,9 +44,9 @@ export const NavBar: React.FC = () => {
       localStorage.setItem("theme", next);
     } catch {}
   };
-  const { badgeOfPendingRequests } = useSelector((state: RootState) => state.user);
-  const { newUnreadMessages } = useSelector((state: RootState) => state.echoLink);
-  const { unReadMumbles } = useSelector((state: RootState) => state.echoMumble);
+  const badgeOfPendingRequests = useSelector((state: RootState) => state.user.myFriendRequests.length);
+  const newUnreadMessages = useSelector((state: RootState) => state.echoLink.myPrivateChatRooms.filter((room) => isUnreadRoom(room, state.auth.user?._id)).length);
+  const unReadMumbles = useSelector((state: RootState) => state.echoMumble.Mumbles.filter((m) => m.mumbleStatus !== "read").length);
 
   useEffect(() => {
     const handleResize = () => dispatch(setIsMobile(window.innerWidth < 768));
@@ -57,9 +55,7 @@ export const NavBar: React.FC = () => {
     return () => window.removeEventListener("resize", handleResize);
   }, [dispatch]);
 
-  useFriendRequests(user);
-  useJoinRoomSocket(socket, user);
-  useGetRequestsSocket(socket);
+  useLiveUpdates(user);
 
   const badges: Record<string, { count: number; label: string; className: string }> = {
     links: { count: newUnreadMessages, label: "conversations with unread messages", className: "bg-destructive" },
@@ -142,7 +138,7 @@ export const NavBar: React.FC = () => {
                   render={
                     <button
                       type="button"
-                      aria-label="Your account menu"
+                      aria-label={`Your account menu${badgeOfPendingRequests ? `, ${badgeOfPendingRequests} pending friend requests` : ""}`}
                       className={cn(
                         "nb-avatar-trigger relative hidden rounded-full md:block",
                         onProfile && "is-active"
@@ -253,7 +249,7 @@ export const NavBar: React.FC = () => {
               onProfile ? "text-foreground" : "text-muted-foreground"
             )}
           >
-            <span className="relative">
+            <span className="relative flex h-9 items-center">
               <Avatar size="sm" className={cn(onProfile && "ring-3 ring-nb-accent")}>
                 <AvatarImage src={user?.avatar?.url} />
                 <AvatarFallback className="bg-primary text-[0.65rem] font-bold text-on-color">{initials}</AvatarFallback>

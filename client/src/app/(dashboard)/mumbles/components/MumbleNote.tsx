@@ -155,7 +155,7 @@ export default function MumbleNote({
         {action && <span className="ml-auto shrink-0 self-start">{action}</span>}
       </header>
 
-      <p className={cn("mt-3 text-lg font-bold leading-7 break-words whitespace-pre-wrap", !isUnread && "nb-ruled", !message && "opacity-50")}>
+      <p className={cn("mt-3 text-lg font-bold leading-7 wrap-anywhere whitespace-pre-wrap", !isUnread && "nb-ruled", !message && "opacity-50")}>
         {message || placeholder}
       </p>
 

@@ -1,6 +1,12 @@
 # EchoRealm: Features and How They Work
 
-This document describes what EchoRealm does and how each feature works in the current code. It was written by reading the client and server source; the app was not run. Where the code doesn't yet do what a feature intends, the feature notes it and [Known gaps](#known-gaps) has the detail.
+This document explains EchoRealm end to end: what it does, how each part works, why it is built that way, which bugs were found and fixed, and what is still missing. It's written so that a person, or an AI assistant with no other context, can explain the project in depth.
+
+**Using it with an AI assistant:** give it this file and, if possible, the repository. Ask it to answer only from what is written here or in the code, to name the file behind each claim, and to say so when something isn't covered.
+
+**About the "why":** the reasons given are the ones the code supports. The December 2026 review and fixes were done with an AI coding assistant (Claude Code), so read the changed files before explaining them as your own reasoning.
+
+What it doesn't do yet is listed under [Known gaps](#known-gaps).
 
 ## Contents
 
@@ -16,6 +22,16 @@ This document describes what EchoRealm does and how each feature works in the cu
 10. [Data model](#data-model)
 11. [API reference](#api-reference)
 12. [Known gaps](#known-gaps)
+13. [The project in one minute](#the-project-in-one-minute)
+14. [Architecture and data flow](#architecture-and-data-flow)
+15. [Design decisions and trade-offs](#design-decisions-and-trade-offs)
+16. [Security model](#security-model)
+17. [Bugs found, fixes and reasoning](#bugs-found-fixes-and-reasoning)
+18. [Testing](#testing)
+19. [Deployment](#deployment)
+20. [Scaling: what breaks first](#scaling-what-breaks-first)
+21. [Interview questions and answers](#interview-questions-and-answers)
+22. [Where to find things](#where-to-find-things)
 
 ---
 
@@ -39,7 +55,8 @@ A typical action works like this:
 
 | Route | Screen |
 |---|---|
-| `/` | Sign in and register |
+| `/` | Landing page |
+| `/login` | Sign in and register |
 | `/links` | Chat list |
 | `/links/[recieverId]` | An open private or group chat |
 | `/shout` | EchoShout |
@@ -60,16 +77,15 @@ A typical action works like this:
 
 ### Register and log in
 
-- **Register** takes an email, username and password. Usernames and emails are unique and stored in lowercase. **This flow currently fails; see gap 1.**
-- **Log in** takes a username and password. Spaces in the username are replaced with underscores before the lookup.
-- **Google sign-in** has client code, but its button is commented out in `client/src/app/page.tsx`, so users can't reach it.
+- **Register** takes an email, username and password. Usernames and emails are unique and stored in lowercase, with spaces in usernames saved as underscores. Usernames can be 30 characters long and "anonymous" is reserved. Passwords need at least 6 characters and are stored hashed.
+- **Log in** takes a username and password. After 10 wrong passwords in 15 minutes, the account takes no more tries until the time is up. People already signed in stay signed in. Spaces in the username are replaced with underscores before the lookup.
 
 ### Sessions
 
 - A successful login or registration issues a 24-hour JWT in the `echo-token` cookie, which is HTTP-only, `secure` and `sameSite: none`.
 - The client sets `allowFetch=true` in `localStorage`. On load, if that flag is set, it calls `/api/auth/profile` to restore the session.
-- The dashboard layout sends anyone without a valid session back to `/`, and the sign-in page sends logged-in users to `/links`.
-- Logging out clears the cookie, resets Redux and sets `allowFetch=false`.
+- The dashboard layout sends anyone without a valid session to `/login`, offers a retry when the server can't be reached, and the sign-in page sends logged-in users to `/links`.
+- Logging out clears the cookie, all loaded data and the live connection. The same happens on this device when the session runs out.
 
 ---
 
@@ -79,11 +95,12 @@ A typical action works like this:
 
 - A conversation's ID is the two user IDs, sorted and joined with a hyphen, so both people always resolve to the same document.
 - The first message creates the conversation.
-- A message has text and optionally one image. The composer allows up to 55 characters, a limit enforced only by the client.
-- Opening a chat joins its socket room and marks its messages as read.
-- New messages reach both people through `send_latest_echoLink_message`. People elsewhere in the app get an unread dot and a higher navigation badge through `new_privte_message_received`.
+- A message has text, one image, or both. The composer allows up to 55 characters, a limit the server enforces too.
+- Only the two people in a chat can read or change it. Opening it marks its messages as read.
+- New messages reach both people through `send_latest_echoLink_message`. People elsewhere in the app get an unread dot and a higher navigation badge from the same event.
 - The chat list is sorted by latest message.
-- The server returns messages in pages of 7, but the chat screen has no way to load older pages (gap 8).
+- The chat loads the latest 20 messages; scrolling up or **Load earlier messages** loads more.
+- A failed send keeps the text. Retrying sends the same `clientId`, so the server saves the message once.
 
 ### Chat menu
 
@@ -91,15 +108,14 @@ A typical action works like this:
 |---|---|
 | **Clear Chat** | Empties the message list for **both** participants. |
 | **Delete ChatRoom** | Deletes the whole conversation for **both** participants. |
-| **Block User** | Intended to block the person. Currently only unfriends them (gap 3). |
+| **Block User** | Unfriends and blocks the person. Neither of you can message, Mumble or befriend the other. |
 
 ### Group chat
 
 - Creating a group takes a name, a picture and at least one friend. The creator becomes admin.
-- The dialog treats the picture as optional, but the server requires it (gap 11).
 - Admins see **Add Members** and **Remove Members**. Both send the complete new member list to the server.
 - Non-admins see **Leave Group**. Admins have no leave option, and groups can't be deleted.
-- Admin rights are checked only in the interface (gap 7).
+- The server checks membership and admin rights. New members must be the admin's friends, and the admin always stays.
 - Group messages arrive through `new_groupChat_Message`, and opening a group loads its full history.
 - Groups have no unread tracking or latest-message preview; the list shows member names instead.
 
@@ -112,11 +128,11 @@ The search box in the chat list finds friends by username. If nothing matches, i
 ## EchoShout: public chatroom
 
 - One shared room for all users. New posts reach everyone through `send_latest_echoShout_message`.
-- A post has text and optionally one image and @mentions.
-- Mentions are added with the **@** button, which opens a user search. Typing `@` in the message box does nothing special.
+- A post has text, one image, or both, and optionally @mentions.
+- Mentions are added with the **@** button, which opens a user search. Typing `@` in the message box opens it too. Anyone mentioned gets a pop-up if they're on another page.
 - With Anonymous Mode on, the post is stored with the sender `anonymous`.
-- Posts load 7 at a time, and scrolling to the top loads older ones.
-- Reading posts needs no login at the API level, but the `/shout` screen sits behind the dashboard login check.
+- Posts load 20 at a time, and scrolling to the top loads older ones.
+- Reading posts needs a login.
 
 ---
 
@@ -146,10 +162,10 @@ Pinning belongs to the recipient. Pinned Mumbles show under **My Mumbles** and o
 
 ## Friends and blocking
 
-- **Find Users** searches usernames with a 400 ms delay, returns up to 5 people, and leaves out you and anyone you've blocked. The search starts pre-filled with `a`.
+- **Find Users** searches usernames with a 400 ms delay, returns up to 5 people, and leaves out you and anyone you've blocked. 
 - Each result shows **Add Friend**, **Request Sent** or **Already Friends**.
 - A sent request appears for the recipient immediately through `friendRequestReceived`, and adds to the Profile badge.
-- **Requests** offers Accept, Reject and View Profile, but accepting and rejecting currently fail (gap 2).
+- **Requests** offers Accept, Reject and View Profile.
 - **My Friends** offers Unfriend and Block. Unfriending removes the connection on both sides.
 - **Blocked Users** lists people you've blocked and lets you unblock them. Blocked users are hidden from your search results and Mumble inbox.
 
@@ -164,7 +180,7 @@ You can change your avatar (with a preview before saving), email, username and p
 | Preference | Effect |
 |---|---|
 | **Become Anonymous** | Hides your name on Mumbles and EchoShout posts you send from then on. Doesn't apply to EchoLink. Earlier posts don't change. |
-| **Accept Mumbles** | Controls whether you appear in Mumble search. The toggle doesn't currently save (gap 4). |
+| **Accept Mumbles** | Controls whether you appear in Mumble search. When it's off, the server refuses new Mumbles. |
 
 ### Viewing another user
 
@@ -184,21 +200,21 @@ The Account Settings page offers these actions, each with a confirmation dialog:
 |---|---|
 | Delete all chats | Deletes your private conversations for both participants. Group messages stay, despite what the on-screen text says. |
 | Delete received Mumbles | Works. |
-| Delete sent Mumbles | Doesn't remove your Mumbles (gap 6). |
-| Delete all EchoShout messages | Doesn't remove your posts (gap 6). |
-| Delete account | Removes your user record, friend record, private chats and received Mumbles. Sent Mumbles and EchoShout posts remain (gap 6). |
+| Delete sent Mumbles | Removes the ones sent under your name. Anonymous ones can't be traced to you, so they stay. |
+| Delete all EchoShout messages | Removes the posts made under your name; anonymous ones stay. |
+| Delete account | Removes your account, friend records, private chats, group memberships, Mumbles and named EchoShout posts, and ends every session. |
 
 ---
 
 ## Real-time events
 
-The server emits these events, and the client only listens. Clients join rooms by emitting `joinMyPersonalRoom`, `joinEchoLink` or `joinGroupChat`.
+The server emits these events, and the client only listens. A socket must carry the login cookie, and the server puts it only in that user's own room.
 
 | Event | Sent to | Purpose |
 |---|---|---|
-| `send_latest_echoLink_message` | Conversation room | New private message for an open chat |
-| `new_privte_message_received` | **All connected clients** | Unread update; each client filters it (gap 5) |
-| `new_groupChat_Message` | Group room | New group message |
+| `send_latest_echoLink_message` | Both people's personal rooms | New private message |
+| `new_privte_message_received` | Recipient's personal room | Unread update; no longer used by the client |
+| `new_groupChat_Message` | Each member's personal room | New group message |
 | `send_latest_echoShout_message` | All connected clients | New EchoShout post |
 | `New_mumble_sent` | Recipient's personal room | New Mumble |
 | `friendRequestReceived` | Recipient's personal room | Updated request list |
@@ -209,18 +225,18 @@ The server emits these events, and the client only listens. Clients join rooms b
 
 | Collection | Key fields |
 |---|---|
-| **User** | `username`, `email`, `password`, `avatar`, `isAcceptingMumbles`, `isAnonymous`, `numberOfPinnedMumbles` |
+| **User** | `username`, `email`, `password`, `avatar`, `isAcceptingMumbles`, `isAnonymous` |
 | **UserFriend** | `userId`, `friends[]`, `pendingFriendRequests[]`, `blockedUsers[]` |
 | **EchoLink** | `uniqueChatId`, `messages[]`, `latestMessage` |
 | **GroupChatRoom** | `groupName`, `groupProfile`, `messages[]`, `groupChatRoomMembers[]`, `admin` |
-| **EchoShout** | `sender` (a username string), `message`, `attachments[]`, `mentions[]` |
+| **EchoShout** | `sender` (a username string), `senderId` (absent on anonymous posts), `message`, `attachments[]`, `mentions[]` |
 | **EchoMumble** | `sender { senderId, username }`, `receiver`, `message`, `pinned`, `likes[]`, `mumbleStatus` |
 
 ---
 
 ## API reference
 
-All routes need the login cookie except register, login and `GET /api/echoShout/messages`.
+All routes need the login cookie except register and login. Errors are JSON: `{ "message": "…" }`.
 
 **`/api/auth`**
 
@@ -296,36 +312,221 @@ All routes need the login cookie except register, login and `GET /api/echoShout/
 
 ## Known gaps
 
-Found by reading the code, most serious first within each group.
+- There's no password reset.
+- The login limit is kept in memory, per account: it restarts with the server, and doesn't stop someone trying one password on many accounts.
+- Groups have no unread tracking or message preview, and their full history loads at once.
+- Admins can't leave, hand over or delete a group.
+- A conversation keeps all its messages in one MongoDB document, which can't grow past 16 MB.
+- Images sent in chats and posts stay on Cloudinary after the message or account is deleted.
+- Live events reach one server process only; running several needs a Socket.IO adapter.
+- The website and server are on different sites (`vercel.app` and `onrender.com`), so the login cookie is a third-party cookie. Browsers that block those, such as Safari by default, may not keep people signed in. Serving both from one domain would fix it. Not tested in Safari.
 
-### Features that don't work
+---
 
-| # | Problem | Cause |
+## The project in one minute
+
+EchoRealm is a real-time social web app with three ways to talk:
+
+- **EchoLink**: private one-to-one and group chat.
+- **EchoShout**: one public room for everybody, with mentions and optional anonymity.
+- **EchoMumble**: 55-character notes sent to one person, by name or anonymously, which they can pin to their profile.
+
+**Stack:** Next.js 16, React 19, TypeScript, Redux Toolkit and Tailwind CSS 4 on the client. Node.js, Express 4, Socket.IO, MongoDB (Mongoose) and Cloudinary on the server. The website runs on Vercel and the server on Render.
+
+**The hard parts:** keeping live messages private, showing each message exactly once on unreliable connections, and keeping every open screen consistent without a page reload.
+
+---
+
+## Architecture and data flow
+
+```mermaid
+flowchart LR
+  B[Browser: Next.js + Redux] -- REST + cookie --> E[Express API]
+  B <-- Socket.IO + cookie --> S[Socket.IO]
+  E -- emits to user rooms --> S
+  E --> M[(MongoDB)]
+  E -- images --> C[Cloudinary]
+```
+
+### Sending a private message, step by step
+
+1. `MessageBar` creates a random `clientId`, clears the box and sends the text and picture as form data.
+2. `isAuthenticated` checks the cookie and that the account still exists, then sets `req.user`. The sender always comes from the cookie, never from the request body.
+3. The controller validates the text, receiver and block status, and checks whether this `clientId` was already saved.
+4. A picture goes to a randomly named temp file, then to Cloudinary. The temp file is deleted when the response ends.
+5. One MongoDB update adds the message and sets `latestMessage`, so the chat and its preview can't disagree.
+6. The server emits to the two people's own socket rooms. Each gets the *other* person's details, because that is what their chat list shows.
+7. The sender also gets the message in the HTTP response. Redux ignores the second copy because both have the same `_id`.
+8. If the send fails, the text and picture return to the box, and retrying reuses the `clientId`.
+
+### Why writes use REST and reads of new events use sockets
+
+REST gives each write a clear result, status code, file upload support and one place for login checks. Sockets only push news to other screens. If the socket is down, sending still works.
+
+---
+
+## Design decisions and trade-offs
+
+| Decision | Why | What it costs | Alternative |
+|---|---|---|---|
+| JWT in an HTTP-only cookie | Page scripts can't read it, and the browser sends it with both REST and socket requests | Needs careful CORS settings; a token stays valid until it expires, unless the account is deleted | Server-side sessions, or short tokens with refresh |
+| One socket room per user | The server decides who receives an event, and clients can't choose to listen to others | One emit lists every group member | Rooms per chat with a membership check on joining |
+| Chat ID = both user IDs, sorted and joined | Both people always reach the same document without a lookup | Listing "my chats" searches the ID text, which can't use an index well | A `members` array with an index |
+| Messages stored inside the chat document | Simple, and a message and its preview save together | MongoDB documents stop at 16 MB, and loading a page reads the whole chat | A separate messages collection indexed by chat and time |
+| `clientId` on every send | Makes retries safe | One extra query per send; two identical requests at the same instant could still both save | A unique index on sender and `clientId` |
+| Redux Toolkit | Badges, chat list and open chat all need the same data | More code than local state | React Query with a small store |
+| Every page is a client component | The app is live and private, so server rendering gains little after login | More JavaScript to download | Server components for the public pages |
+| Page numbers for older messages | Simple | Pages shift as new messages arrive, so the client removes duplicates | Cursors ("before this message") |
+| Login limit counted per account, in memory | Behind a proxy, visitors can appear to share one address, so limiting by address could lock everyone out | Someone can pause another person's logins for 15 minutes; resets on restart | Redis, plus a limit per address once the proxy setup is trusted |
+| Anonymous posts store no sender ID | Real anonymity: even the database can't tell | "Delete my posts" can't find them, and abuse can't be traced | Store an encrypted ID for moderators |
+| Images on Cloudinary | The host's disk is temporary, and Cloudinary serves images from a CDN | An outside dependency; old images aren't cleaned up | S3 with a CDN |
+
+---
+
+## Security model
+
+- **Who you are** comes only from the signed cookie. IDs in a request say who you want to act *on*.
+- **What you may do** is checked in every controller: chat participants, group members, group admin, Mumble owner.
+- **Live events** go only to rooms the server joined for that signed-in user.
+- **Input** is checked in `server/src/utils/validate.js`: types, lengths, IDs, and search text is escaped before it becomes a pattern. Login accepts only strings, so a query object can't be used to bypass it.
+- **Uploads** must declare an image type, are at most 10 MB, and get random names.
+- **Errors** are short JSON messages. Stack traces stay in the server log.
+- **Passwords** are hashed with bcrypt. Accounts from before hashing are upgraded at their next login.
+- **Other websites** can't read replies or make changes with someone's cookie: only the addresses in `server/src/config/origins.js` are allowed.
+
+---
+
+## Bugs found, fixes and reasoning
+
+A full review in December 2026 tested the app by hand-written browser scripts and automatic tests, on a throwaway local database.
+
+### Privacy and security
+
+| Bug | Cause | Fix | Reasoning |
+|---|---|---|---|
+| Any signed-in user could read, clear or delete someone else's chat | Routes trusted the room ID in the URL | `requireMyRoom` checks that your ID is part of it | Being signed in is not the same as being allowed |
+| Live messages could be overheard | Sockets had no login, any client could join any room, and unread events went to everybody | Cookie check on connecting; the server joins you only to your own room | Filtering in the browser is not privacy, because the data has already arrived |
+| Non-members could read and post in groups, and non-admins could change members | No membership or admin check | `requireMyGroup` plus an admin check | Hiding a button is not a permission |
+| Anyone could pin or delete any Mumble | Looked up by ID only | The query also requires `receiver` to be you | Putting ownership in the query leaves no gap between check and change |
+| You could make someone your friend without a request | Accepting never checked that a request existed | One atomic update removes the request and proves it was there | Check and change in one step |
+| Blocking didn't stop everything | Send routes didn't check blocks | `isBlockedBetween` is checked in both directions | A block must work whoever did it |
+| Error pages showed stack traces | No error handler | One JSON `errorHandler` | Internals help attackers, not users |
+| Two uploads with the same file name could collide | Files kept their original names | Random names, and cleanup after each response | Never trust a name from outside |
+| Another website could post as a signed-in visitor (CSRF) | The cookie is sent from any site, and form posts don't need CORS permission | Changes are refused when the request's `Origin` isn't one of ours | CORS hides replies; it doesn't stop requests |
+| Vulnerable packages, including Next.js | Outdated versions | Updated; one database driver advisory needs a major upgrade | Update first what strangers can reach |
+| Unlimited password guesses | No limit | 10 wrong tries per account in 15 minutes | Tries are counted before the password check, so parallel guesses are counted too |
+
+### Data and logic
+
+| Bug | Cause | Fix |
 |---|---|---|
-| 1 | **New users can't sign up.** | `registerUser` assigns to a `const avatarUrl` and an undeclared `publicId` when no avatar is sent, which throws. Email sign-up never sends one, and the Google route is hidden. |
-| 2 | **Friend requests can't be accepted or rejected.** | The client sends `{ senderId, action }`; `handleFriendRequest` reads `{ requestedUserId, willAccepct }` and returns 400. |
-| 3 | **Blocking only unfriends.** | The client sends `action: "block"`; `removeOrBlockMyFriend` reads `block`, which stays false. The toast wording is also reversed. |
-| 4 | **Accept Mumbles doesn't save.** | The client sends `udatedIsAcceptingMumbles` (typo); the server reads `updatedIsAcceptingMumbles`. |
-| 6 | **"Delete sent Mumbles", "Delete EchoShout messages" and part of account deletion do nothing.** | Queries compare `req.user` (an ID) with `sender`, which is an object on Mumbles and a username on shouts. |
-| 8 | **Private chats show only the latest 7 messages.** | The chat screen has no scroll handler for older pages. |
-| 9 | **Image-only messages fail.** | The composer allows them, but the server requires text. |
-| 10 | **Profile friend count is wrong.** | It counts `UserFriend` documents, which is always 0 or 1, not friends. |
-| 11 | **Creating a group without a picture fails.** | The dialog allows it, but the server reads the file unconditionally. |
-| 12 | **Chat search errors for users with no friend record.** | `searchEchoLinkFriends` destructures a null result. |
-| 13 | **Mumble badge is incomplete on page load.** | Only the inbox page fetches Mumbles, so the badge counts only live arrivals until then. |
-| 14 | **Pin limit messages disagree.** | The server allows 4; the client warns at 5. |
+| "John Doe" could register but not log in | Registration kept the space; login looked for `john_doe` | One `toUsername` function used by both; old accounts still work |
+| Reopening a chat marked your own message as read for the other person | Every message was marked | Only messages addressed to you are marked |
+| A retry could send twice | A lost reply looks like a failure | `clientId`, kept across retries |
+| A second new group merged into the first in the list | Rooms were matched by `uniqueChatId`, which groups don't have, and `undefined === undefined` | Match by `_id` |
+| Logging out left the last person's chats in memory | Only some state was cleared | One `resetSession` action resets every slice |
+| Sending a friend request showed an error although it worked | The code read a friend record that new users don't have | Match on the person instead |
+| Losing the connection reset the chat to the newest page | The refresh replaced the list | `mergeLatest` adds what was missed, or starts fresh if nothing overlaps |
+| Pictures needed text | The server required it | Text is optional when there's a picture |
 
-### Security and privacy
+### Interface
 
-| # | Problem | Cause |
+| Bug | Cause | Fix |
 |---|---|---|
-| A | **Passwords are stored and compared in plain text.** | Hashing is commented out in `user.model.js`. |
-| 5 | **Private message data goes to every connected client.** | `new_privte_message_received` uses `io.emit`, and filtering happens in the browser. |
-| B | **Socket rooms have no access control.** | Sockets aren't authenticated, so any client can join any room by ID. |
-| C | **Conversations can be read or changed by non-participants.** | Message, clear, delete and group routes don't check membership. |
-| 7 | **Group admin rights aren't enforced.** | `updateMembersInGroup` doesn't check who is calling. |
-| D | **Any logged-in user can delete or pin any Mumble.** | Those routes don't check ownership. |
-| E | **Blocks and Mumble opt-outs aren't enforced when sending.** | Send routes don't check them. `getMyPrivateFriends` also reads `blockedUsers` from the wrong model. |
-| F | **Google sign-in, if re-enabled, can't be trusted.** | The browser decodes the token and sends its `sub` as a password; the server never verifies it. |
-| G | **Search results expose email addresses.** | `searchUsers` returns every field except the password. |
-| H | **Uploads aren't validated on the server.** | Multer has no size or type limits, and files are saved under their original names. |
+| A message sent in a chat opened from a link didn't appear | The screen depended on joining a room elsewhere first | `ChatBox` loads and listens for itself, and shows the server's reply |
+| Cards ran off phone screens | CSS grid columns grow to fit unbroken text | Explicit one-column grids, and long words wrap |
+| Pages stayed too wide after an animation | Phone browsers widen the page if anything passes the edge, even briefly | Clip sideways overflow on the page area |
+| Pop-ups covered Save and Send | All three sat in the bottom-right corner | Pop-ups sit just above them |
+| Enter sent half-typed Japanese, Chinese or Korean words | Enter also confirms a word there | Ignore Enter while composing |
+| The live website couldn't log anyone in | Its address wasn't on the server's allowed list | Added in `config/origins.js`, with a test |
+
+**How problems were tracked down:** reproduce it, find the first place where the data is wrong, fix it there, then add a test that fails on the old code. For example, the pop-up bug appeared as "a test can't click the switch". The tempting answer was to adjust the test; measuring what was on top of the button showed that real users were blocked too. The first fix, moving pop-ups to the top, was dropped after a rerun showed they then covered the chat menu.
+
+---
+
+## Testing
+
+- **Server:** 44 tests in `server/test/`, with Node's built-in runner. They start the real server against a local MongoDB and a fake Cloudinary, and refuse any database that isn't on this machine. Run `npm test` in `server/`.
+- **Client:** 12 tests in `client/test/` for the shared logic: chat list, duplicates, reconnecting, logout. Run `npm test` in `client/`.
+- **Browser checks:** done with scripts outside the repository, in Chrome and partly Firefox, at phone, tablet and desktop widths. They covered offline sending, dropped connections, two sessions on one account, time zones, large text and both themes.
+- **Not tested:** Safari, real devices, screen readers, and many users at once.
+
+Real servers are used instead of mocks because most of the bugs were in how the parts work together: permissions, cookies, sockets and queries.
+
+---
+
+## Deployment
+
+- A push to `main` deploys `server/` to Render and `client/` to Vercel.
+- When both change, push the server first. The current website relies on the server joining sockets to their rooms.
+- Server settings: `MONGO_URL`, `JWT_SECRET`, `FRONTEND_URL` and the three `CLOUDINARY_` keys. Client setting: `NEXT_PUBLIC_BACKEND_URL`, which is fixed when the site is built.
+- Render's free plan sleeps when unused, so the first request can take about a minute. The client waits up to 90 seconds and then offers a retry.
+
+---
+
+## Scaling: what breaks first
+
+1. **Long chats.** Move messages to their own collection, indexed by chat and time, with cursor paging.
+2. **More than one server.** Add the Socket.IO Redis adapter, and keep login tries in Redis.
+3. **The chat list.** Store chat members as an indexed array instead of searching the ID text.
+4. **EchoShout.** Every post goes to every connected person. Split it into rooms, or send in batches.
+5. **Uploads.** Let the browser upload to Cloudinary directly with a signed request.
+
+None of these limits has been load tested, so there are no measured user numbers to quote.
+
+---
+
+## Interview questions and answers
+
+**Tell me about the project.** It's a real-time social app with private and group chat, a public room and short anonymous notes. Next.js and Redux on the client, Express, Socket.IO and MongoDB on the server. The interesting part is keeping live data private and consistent on bad connections.
+
+**Why Socket.IO and not plain WebSockets?** It brings reconnection, rooms and a fallback for networks that block WebSockets. The cost is a larger client and its own protocol.
+
+**Why not poll the server?** Polling is either slow to show messages or wasteful. With sockets, the server speaks only when there is news.
+
+**How do you stop one user reading another's messages?** Three layers: the ID comes from a signed cookie, each controller checks membership, and sockets are joined only to the user's own room by the server.
+
+**What's the difference between authentication and authorization here?** `isAuthenticated` proves who you are. `requireMyRoom` and `requireMyGroup` decide whether you may touch that chat. The worst bugs were the second kind.
+
+**How do you avoid duplicate messages?** The client puts a random ID on each send and reuses it for retries, and the server returns the saved message if it has seen that ID. On screen, Redux ignores a message whose `_id` is already there. Two identical requests at the same instant could still slip through; a unique index would close that.
+
+**What happens when the connection drops?** Unsent text stays in the box. On reconnecting, the client fetches the newest page and merges it by `_id`. If nothing overlaps, too much was missed or the chat was cleared, so it starts from that page.
+
+**Why MongoDB? Would you choose it again?** It suits flexible documents and was quick to build with. Friendships, memberships and messages are relational, though, so PostgreSQL would also be a good choice, with constraints doing some of the checks written by hand.
+
+**What's wrong with your data model?** Messages live inside the chat document, which is limited to 16 MB and is read in full for every page. I'd move them to their own collection.
+
+**Why a cookie and not localStorage for the token?** A script injected into the page can read localStorage but not an HTTP-only cookie. The cookie needs `SameSite=None; Secure`, because the website and server are on different domains, and strict CORS.
+
+**What about CSRF, then?** With `SameSite=None`, other sites can cause the browser to send the cookie. CORS stops them reading replies, but form posts don't need its permission. So the server refuses any change whose `Origin` header isn't one of our own addresses; browsers set that header and pages can't fake it. Serving both parts from one domain with `SameSite=Lax` would add a second layer.
+
+**How does anonymity work?** Anonymous posts are stored without the sender's ID, so nobody can look it up later. The cost is that you can't delete them as "mine".
+
+**How did you stop password guessing?** Ten wrong tries per account in 15 minutes. It's per account because addresses can't be trusted behind an unknown proxy. The downside is that someone can pause your logins, but open sessions keep working.
+
+**What was the hardest bug?** Live privacy. The unread event went to every connected client and was filtered in the browser, so it looked right on screen while leaking data. The fix was a design change: the server chooses the audience, and clients can't ask for a room.
+
+**Tell me about a fix that went wrong.** Pop-ups covered the Save button. Moving them to the top fixed that but covered the chat menu, which the rerun caught. They now sit just above the bottom controls.
+
+**How do you know it works?** 56 automatic tests, plus browser runs at several widths. Safari, real devices and heavy load are untested.
+
+**What would you do next?** Password reset, one domain for both parts, a messages collection, unread counts for groups, and moderation tools.
+
+---
+
+## Where to find things
+
+| Topic | File |
+|---|---|
+| Server start and socket login | `server/src/index.js` |
+| Routes, CORS, error handling | `server/src/app.js`, `server/src/config/origins.js` |
+| Login check | `server/src/middleware/auth.middleware.js` |
+| Validation and errors | `server/src/utils/validate.js` |
+| Login limit | `server/src/utils/login_limit.js` |
+| Chats and groups | `server/src/features/echoLink/controller/echo_link.controller.js` |
+| Friends and blocking | `server/src/features/user/controller/friend_requests.controller.js` |
+| Chat screen | `client/src/app/(dashboard)/links/components/ChatBox.tsx` |
+| Message box and retries | `client/src/components/MessageBar.tsx` |
+| Live updates and badges | `client/src/hooks/useLiveUpdates.ts` |
+| Merging after a reconnect | `client/src/lib/messages.ts` |
+| Clearing data on logout | `client/src/store/store.ts`, `client/src/hooks/useEndSession.ts` |

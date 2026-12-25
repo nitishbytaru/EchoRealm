@@ -129,7 +129,7 @@ export const ChatMessage = React.memo(function ChatMessage({
               />
             </div>
           )}
-          <p className="text-[0.95rem] font-medium leading-snug break-words whitespace-pre-wrap">
+          <p className="text-[0.95rem] font-medium leading-snug wrap-anywhere whitespace-pre-wrap">
             {prefix && <span className={cn("font-bold", !isMe && "text-nb-link")}>{prefix} </span>}
             {text}
             {isLast && m.isValid() && (

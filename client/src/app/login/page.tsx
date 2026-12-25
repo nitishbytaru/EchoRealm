@@ -171,7 +171,7 @@ export default function LoginPage({ searchParams }: { searchParams: Promise<{ mo
         {isDark ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
       </button>
 
-      <main className="relative z-10 mx-auto grid min-h-dvh w-full max-w-6xl items-start gap-10 lg:items-center px-4 pt-16 pb-12 sm:px-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,25rem)] lg:gap-20 lg:py-16">
+      <main className="relative z-10 mx-auto grid grid-cols-1 min-h-dvh w-full max-w-6xl items-start gap-10 lg:items-center px-4 pt-16 pb-12 sm:px-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,25rem)] lg:gap-20 lg:py-16">
         <AuthStage />
 
         <div className="mx-auto flex w-full max-w-sm flex-col sm:max-w-md lg:max-w-none lg:self-start lg:pt-[max(6rem,calc(50dvh-19rem))]">
@@ -207,9 +207,9 @@ export default function LoginPage({ searchParams }: { searchParams: Promise<{ mo
               </button>
             </div>
             <div key={isSignUp ? "register" : "login"} className="auth-fade-in space-y-1">
-              <h2 className="text-2xl font-extrabold tracking-tight text-foreground">
+              <h1 className="text-2xl font-extrabold tracking-tight text-foreground">
                 {isSignUp ? "Join the realm" : "Welcome back"}
-              </h2>
+              </h1>
               <p className="text-sm font-medium text-muted-foreground">
                 {isSignUp ? "Pick a username. Friends find you by it." : "Log in to pick up where you left off."}
               </p>
@@ -251,6 +251,9 @@ export default function LoginPage({ searchParams }: { searchParams: Promise<{ mo
                   autoComplete="username"
                   type="text"
                   placeholder="your_username"
+                  maxLength={isSignUp ? 30 : undefined}
+                  autoCapitalize="none"
+                  spellCheck={false}
                   value={username.value}
                   onChange={username.changeHandler}
                   required
@@ -271,6 +274,7 @@ export default function LoginPage({ searchParams }: { searchParams: Promise<{ mo
                     onChange={password.changeHandler}
                     className="pr-12"
                     required
+                    minLength={isSignUp ? 6 : undefined}
                   />
                   <button
                     type="button"

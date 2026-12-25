@@ -134,7 +134,8 @@ EchoRealm
 │  └─ src
 │     ├─ api                    # API request functions
 │     ├─ app                    # Routes and page components
-│     │  ├─ page.tsx            # Sign-in and registration
+│     │  ├─ page.tsx            # Landing page
+│     │  ├─ login               # Sign-in and registration
 │     │  └─ (dashboard)
 │     │     ├─ links            # EchoLink chats
 │     │     ├─ shout            # EchoShout
@@ -162,6 +163,12 @@ EchoRealm
       ├─ middleware             # Auth and upload middleware
       └─ utils                  # Utility functions
 ```
+
+---
+
+## 📚 How It Works and Why
+
+[features.md](features.md) covers every feature, the architecture, design decisions, security, bugs fixed, testing and interview questions.
 
 ---
 

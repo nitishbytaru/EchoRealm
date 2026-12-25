@@ -4,16 +4,12 @@ export interface MumbleState {
   Mumbles: any[];
   selectedUserToMumbles: any;
   pinnedMumblesInMyProfile: any[];
-  numberOfPinnedMumbles: number;
-  unReadMumbles: number;
 }
 
 const initialState: MumbleState = {
   Mumbles: [],
   selectedUserToMumbles: [],
   pinnedMumblesInMyProfile: [],
-  numberOfPinnedMumbles: 0,
-  unReadMumbles: 0,
 };
 
 const MumbleSlice = createSlice({
@@ -34,10 +30,13 @@ const MumbleSlice = createSlice({
       );
     },
     addToMumbles(state, action: PayloadAction<any>) {
-      state.Mumbles.push(action.payload);
+      // Newest first, like the inbox.
+      if (!state.Mumbles.some((m) => m._id === action.payload._id)) state.Mumbles.unshift(action.payload);
     },
-    setUnReadMumbles(state, action: PayloadAction<number>) {
-      state.unReadMumbles = action.payload;
+    markMumblesRead(state) {
+      state.Mumbles.forEach((mumble) => {
+        mumble.mumbleStatus = "read";
+      });
     },
     setPinnedMumbles(state, action: PayloadAction<any[]>) {
       state.pinnedMumblesInMyProfile = action.payload;
@@ -46,25 +45,6 @@ const MumbleSlice = createSlice({
       state.pinnedMumblesInMyProfile = state.pinnedMumblesInMyProfile.filter(
         (Mumble) => Mumble._id !== action.payload
       );
-    },
-    increaseNumberOfPinnedMumbles(state) {
-      if (
-        state.numberOfPinnedMumbles <= 4 ||
-        state.numberOfPinnedMumbles >= 1
-      ) {
-        state.numberOfPinnedMumbles += 1;
-      }
-    },
-    decreaseNumberOfPinnedMumbles(state) {
-      if (
-        state.numberOfPinnedMumbles <= 4 ||
-        state.numberOfPinnedMumbles >= 1
-      ) {
-        state.numberOfPinnedMumbles -= 1;
-      }
-    },
-    setNumberOfPinnedMumbles(state, action: PayloadAction<number>) {
-      state.numberOfPinnedMumbles = action.payload;
     },
     setSelectedUserToMumble(state, action: PayloadAction<any>) {
       state.selectedUserToMumbles = action.payload;
@@ -85,11 +65,9 @@ export const {
   removeMumble,
   updateMumbles,
   addToMumbles,
-  setUnReadMumbles,
+  markMumblesRead,
   removePinnedMumble,
   setPinnedMumbles,
-  increaseNumberOfPinnedMumbles,
-  setNumberOfPinnedMumbles,
   setSelectedUserToMumble,
   updateSelectedUserToMumbles,
 } = MumbleSlice.actions;

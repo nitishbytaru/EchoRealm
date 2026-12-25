@@ -1,16 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import { useDispatch } from "react-redux";
 import { useRouter } from "next/navigation";
 import { toast } from "@/hooks/use-toast";
+import { useEndSession } from "@/hooks/useEndSession";
 import { logoutApi } from "@/api/auth.api";
-import { setUser, setIsLoggedIn } from "@/store/slices/auth.slice";
 
-/** Log out, clear the session flag and return to the sign-in page. */
+/** Log out, clear this device's session and return to the sign-in page. */
 export function useLogout() {
-  const dispatch = useDispatch();
   const router = useRouter();
+  const endSession = useEndSession();
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   const logout = async () => {
@@ -18,9 +17,7 @@ export function useLogout() {
       setIsLoggingOut(true);
       const response = await logoutApi();
       toast.success(response?.data?.message || "Logged out successfully");
-      dispatch(setUser(null));
-      dispatch(setIsLoggedIn(false));
-      localStorage.setItem("allowFetch", "false");
+      endSession();
       router.push("/login");
     } catch (error) {
       console.error("Error during logout:", error);

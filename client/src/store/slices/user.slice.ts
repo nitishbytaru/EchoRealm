@@ -6,7 +6,6 @@ export interface UserState {
   resultOfSearchedUsers: any[];
   myFriendRequests: any[];
   myFriendsList: any[];
-  badgeOfPendingRequests: number;
 }
 
 const initialState: UserState = {
@@ -15,7 +14,6 @@ const initialState: UserState = {
   resultOfSearchedUsers: [],
   myFriendRequests: [],
   myFriendsList: [],
-  badgeOfPendingRequests: 0,
 };
 
 const userSlice = createSlice({
@@ -34,12 +32,9 @@ const userSlice = createSlice({
       state.resultOfSearchedUsers = action.payload;
     },
     updateResultOfSearchedUsers(state, action: PayloadAction<any>) {
-      state.resultOfSearchedUsers = state.resultOfSearchedUsers.map((user) => {
-        if (user.userFriendData._id === action.payload._id) {
-          user.userFriendData = action.payload;
-        }
-        return user;
-      });
+      // People who never added anyone have no friend record yet, so match on the person.
+      const result = state.resultOfSearchedUsers.find((r) => r.user?._id === action.payload.userId);
+      if (result) result.userFriendData = action.payload;
     },
     setMyFriendRequests(state, action: PayloadAction<any[]>) {
       state.myFriendRequests = action.payload;
@@ -61,9 +56,6 @@ const userSlice = createSlice({
       state.myFriendsList = state.myFriendsList.filter(
         (friend) => friend._id !== action.payload
       );
-    },
-    setBadgeOfPendingRequests(state, action: PayloadAction<number>) {
-      state.badgeOfPendingRequests = action.payload;
     },
     updateViewingProfileUserDetails(state, action: PayloadAction<any>) {
       if (state.viewingProfileUserDetails) {
@@ -90,7 +82,6 @@ export const {
   addToMyFriendsList,
   setToMyFriendsList,
   removeFromMyFriendsList,
-  setBadgeOfPendingRequests,
   updateViewingProfileUserDetails,
   setViewingProfileUserDetails,
 } = userSlice.actions;

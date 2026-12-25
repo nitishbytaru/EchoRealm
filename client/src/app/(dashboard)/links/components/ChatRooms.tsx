@@ -11,26 +11,12 @@ import { cn } from "@/lib/utils";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import LoadError from "@/components/LoadError";
 
-import socket from "@/sockets/socket";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TypingBubble } from "@/components/brand/BrandMarks";
 import CreateGroupDialog from "./GroupChat/CreateGroupDialog";
-import {
-  getGroupChatDetailsApi,
-  getMyPrivateFriendsApi,
-  getPrivateMessagesApi,
-  searchEchoLinkFriendsApi,
-} from "@/api/echo_link.api";
-import {
-  setMyPrivateChatRooms,
-  setLatestMessageAsRead,
-  addToChatRoomsWithUnreadMessages,
-  addToMyPrivateChatRooms,
-  setPrivateMessages,
-  setPaginationDetails,
-  removeFromChatRoomsWithUnreadMessages,
-} from "@/store/slices/echo_link.slice";
-import { createUniquechatRoom, markAsRead } from "@/utils/helpers/micro_funcs";
+import { searchEchoLinkFriendsApi } from "@/api/echo_link.api";
+import { setMyPrivateChatRooms } from "@/store/slices/echo_link.slice";
+import { fetchRooms, isUnreadRoom as isUnread } from "@/lib/chats";
 import { RootState } from "@/store/store";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 
@@ -62,7 +48,7 @@ export const ChatRooms: React.FC = () => {
   const [searchResults, setSearchResults] = useState<any[] | null>(null);
   const isSearching = Boolean(search) && searchResults === null;
 
-  const [isPending, setIsPending] = useState(false);
+  const [isPending, setIsPending] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const [isGroupPending, setIsGroupPending] = useState(false);
@@ -74,26 +60,7 @@ export const ChatRooms: React.FC = () => {
       try {
         setIsPending(true);
         setLoadError(false);
-        const response = await getMyPrivateFriendsApi();
-
-        response?.data?.myPrivateFriendsWithMessages?.forEach((chatRoom: any) => {
-          if (
-            chatRoom?.latestMessage?.receiver?.messageStatus === "sent" &&
-            chatRoom?.latestMessage?.sender !== user?._id
-          ) {
-            dispatch(addToChatRoomsWithUnreadMessages(chatRoom?.uniqueChatId));
-          }
-        });
-
-        const sortedRooms = (response?.data?.myPrivateFriendsWithMessages || []).sort(
-          (a: any, b: any) => {
-            const dateA = new Date(a.latestMessage?.updatedAt || 0).getTime();
-            const dateB = new Date(b.latestMessage?.updatedAt || 0).getTime();
-            return dateB - dateA;
-          }
-        );
-
-        dispatch(setMyPrivateChatRooms(sortedRooms));
+        dispatch(setMyPrivateChatRooms(await fetchRooms()));
       } catch (error) {
         console.error("Error fetching friends rooms:", error);
         setLoadError(true);
@@ -106,104 +73,24 @@ export const ChatRooms: React.FC = () => {
   }, [dispatch, user?._id, reloadKey]);
 
   useEffect(() => {
-    if (!user) return;
-
-    const handleNewPrivateMessage = (senderData: any) => {
-      if (
-        !senderData?.uniqueChatId.includes(user._id) ||
-        senderData?._id === user._id
-      )
-        return;
-
-      if (senderData?._id !== recieverId) {
-        dispatch(addToChatRoomsWithUnreadMessages(senderData?.uniqueChatId));
-        dispatch(addToMyPrivateChatRooms(senderData));
-      } else {
-        markAsRead(dispatch, setLatestMessageAsRead, senderData);
-      }
-    };
-
-    socket.on("new_privte_message_received", handleNewPrivateMessage);
-
-    return () => {
-      socket.off("new_privte_message_received", handleNewPrivateMessage);
-    };
-  }, [dispatch, recieverId, user]);
-
-  useEffect(() => {
+    let cancelled = false;
     const delayDebounceFn = setTimeout(() => {
-      if (search) {
-        searchEchoLinkFriendsApi(search)
-          .then((users: any[]) => {
-            const filteredUsers = users.filter((u) => u._id !== user?._id);
-            setSearchResults(filteredUsers);
-          })
-          .catch((err) => console.error(err));
-      } else {
-        setSearchResults([]);
-      }
+      if (!search.trim()) return setSearchResults([]);
+      searchEchoLinkFriendsApi(search)
+        .then((users: any[]) => !cancelled && setSearchResults(users))
+        .catch(() => !cancelled && setSearchResults([]));
     }, 400);
 
-    return () => clearTimeout(delayDebounceFn);
-  }, [search, user?._id]);
+    return () => {
+      cancelled = true;
+      clearTimeout(delayDebounceFn);
+    };
+  }, [search]);
 
-  const joinPrivateChat = async (targetId: string, page = 1) => {
-    if (!user) return;
-    const uniqueRoomId = createUniquechatRoom(targetId, user._id);
-    dispatch(setPrivateMessages([]));
+  // The chat itself loads its messages and marks them as read.
+  const openRoom = (receiver: any) => router.push(`/links/${receiver._id}`);
 
-    if (page === 1) {
-      socket.emit("joinEchoLink", uniqueRoomId);
-      dispatch(removeFromChatRoomsWithUnreadMessages(uniqueRoomId));
-    }
-
-    try {
-      const response = await getPrivateMessagesApi(uniqueRoomId, page);
-      if (response?.data?.messages) {
-        dispatch(setPrivateMessages(response.data.messages));
-        dispatch(
-          setPaginationDetails({
-            roomId: uniqueRoomId,
-            hasMoreMessages: response.data.hasMoreMessages,
-            currentPage: page,
-          })
-        );
-      }
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
-  const joinGroupChat = async (targetId: string) => {
-    dispatch(setPrivateMessages([]));
-    try {
-      const groupResponse = await getGroupChatDetailsApi(targetId);
-      const groupDetails = groupResponse?.data?.groupDetails;
-
-      if (groupDetails?._id) {
-        const { _id, messages } = groupDetails;
-        socket.emit("joinGroupChat", _id);
-        dispatch(setPrivateMessages(messages));
-      }
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
-  const openRoom = (receiver: any) => {
-    router.push(`/links/${receiver._id}`);
-    if (receiver?.groupProfile || receiver?.groupName) {
-      joinGroupChat(receiver._id);
-    } else {
-      joinPrivateChat(receiver._id);
-    }
-    if (receiver.latestMessage) {
-      markAsRead(dispatch, setLatestMessageAsRead, receiver);
-    }
-  };
-
-  const isUnreadRoom = (room: any) =>
-    room?.latestMessage?.receiver?.messageStatus === "sent" && room?.latestMessage?.sender !== user?._id;
+  const isUnreadRoom = (room: any) => isUnread(room, user?._id);
   const isGroupRoom = (room: any) => Boolean(room?.groupName || room?.groupProfile);
 
   const rooms: any[] = myPrivateChatRooms || [];
@@ -223,9 +110,9 @@ export const ChatRooms: React.FC = () => {
       {/* Header */}
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="text-2xl font-extrabold leading-tight tracking-tight text-foreground">
+          <h1 className="text-2xl font-extrabold leading-tight tracking-tight text-foreground">
             Your <span className="nb-sticker-word bg-primary">chats.</span>
-          </h2>
+          </h1>
           <p className="mt-1 text-sm font-medium text-muted-foreground">
             {rooms.length === 1 ? "1 conversation" : `${rooms.length} conversations`}
             {unreadCount > 0 && <span className="font-bold text-nb-danger-text"> · {unreadCount} unread</span>}
@@ -388,7 +275,7 @@ export const ChatRooms: React.FC = () => {
 
         {visibleRooms.map((receiver: any, index: number) => {
           const isSelected = recieverId === receiver._id;
-          const isUnread = isUnreadRoom(receiver);
+          const hasUnread = isUnreadRoom(receiver);
           const isGroup = isGroupRoom(receiver);
           const name = receiver?.username ? `@${receiver.username}` : receiver?.groupName;
           const latest = receiver?.latestMessage;
@@ -405,7 +292,7 @@ export const ChatRooms: React.FC = () => {
                 className={`flex w-full items-center gap-3 rounded-xl border-2 p-2.5 text-left transition-all duration-150 ${
                   isSelected
                     ? "border-[var(--nb-border-color)] bg-primary text-on-color shadow-[var(--nb-shadow-sm)]"
-                    : isUnread
+                    : hasUnread
                     ? "border-[var(--nb-border-color)] bg-card text-foreground hover:bg-muted"
                     : "border-transparent text-foreground hover:border-[var(--nb-border-color)] hover:bg-muted"
                 }`}
@@ -440,12 +327,12 @@ export const ChatRooms: React.FC = () => {
                   <span className="mt-0.5 flex items-center gap-2">
                     <span
                       className={`min-w-0 flex-1 truncate text-sm ${
-                        isSelected ? "font-semibold text-on-color/80" : isUnread ? "font-bold text-foreground" : "font-medium text-muted-foreground"
+                        isSelected ? "font-semibold text-on-color/80" : hasUnread ? "font-bold text-foreground" : "font-medium text-muted-foreground"
                       }`}
                     >
                       {preview}
                     </span>
-                    {isUnread && !isSelected && (
+                    {hasUnread && !isSelected && (
                       <span className="shrink-0 rotate-2 rounded-md border-[2px] border-[var(--nb-border-color)] bg-secondary px-1.5 text-[0.7rem] font-extrabold uppercase text-on-color">
                         New
                         <span className="sr-only"> messages</span>

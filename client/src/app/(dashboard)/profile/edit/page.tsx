@@ -2,7 +2,6 @@
 
 import React, { useState, useEffect } from "react";
 import { useDispatch, useSelector } from "react-redux";
-import { useRouter } from "next/navigation";
 import { toast } from "@/hooks/use-toast";
 import { Camera, Mail, User as UserIcon, Lock, Save, Eye, HatGlasses, Mailbox, MessageCircleOff, Check, X, RotateCcw, ImageUp } from "lucide-react";
 
@@ -17,11 +16,11 @@ import PageHeader from "@/components/PageHeader";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import StickerSwitch from "@/components/StickerSwitch";
 import { Sparkle, TypingBubble } from "@/components/brand/BrandMarks";
+import { errorMessage } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 export default function MyProfileDetailsPage() {
   const dispatch = useDispatch();
-  const router = useRouter();
   const { user } = useSelector((state: RootState) => state.auth);
 
   const avatar = useFileHandler();
@@ -102,16 +101,19 @@ export default function MyProfileDetailsPage() {
       setIsPending(true);
       const response = await updateRequestApi(formData);
       if (response?.data) {
+        // Show what was saved: the server tidies names and emails.
         dispatch(setUser(response.data.user));
+        updatedEmail.setValue(response.data.user.email);
+        updatedUsername.setValue(response.data.user.username);
+        avatar.clear();
         toast.success(response.data.message || "Profile updated successfully!");
         updatedPassword.clear();
-        router.push("/profile/edit");
       } else {
         toast.error("Failed to update the profile details.");
       }
     } catch (error) {
       console.error("Error submitting update request:", error);
-      toast.error("An error occurred while updating profile.");
+      toast.error(errorMessage(error, "An error occurred while updating profile."));
     } finally {
       setIsPending(false);
     }
@@ -121,7 +123,7 @@ export default function MyProfileDetailsPage() {
     <div className="nb-stagger space-y-6 [--nb-stagger-start:150ms]">
       <PageHeader as="h2" title="Profile" sticker="details" stickerFill="bg-primary" description="Your picture, how people find you, and how you show up." />
 
-      <div className="nb-stagger grid items-start gap-6 lg:grid-cols-[18rem_minmax(0,1fr)] xl:gap-8 [--nb-stagger-start:220ms]">
+      <div className="nb-stagger grid grid-cols-1 items-start gap-6 lg:grid-cols-[18rem_minmax(0,1fr)] xl:gap-8 [--nb-stagger-start:220ms]">
         {/* Photo: a polaroid on the purple panel */}
         <section aria-label="Profile picture" className="relative overflow-hidden rounded-2xl border-2 border-[var(--nb-border-color)] bg-nb-accent p-6 shadow-[var(--nb-shadow-sm)] lg:sticky lg:top-24">
           <div aria-hidden="true" className="nb-dotgrid absolute inset-0 opacity-70 [mask-image:none]" />
@@ -129,7 +131,7 @@ export default function MyProfileDetailsPage() {
           <Sparkle className="absolute right-6 bottom-24 w-4" style={{ animationDelay: "1s" }} />
           <TypingBubble className="absolute top-4 right-4 scale-75 rotate-6" tone="primary" />
 
-          <input id="avatarUpload" name="avatar" type="file" accept="image/*" onChange={avatar.changeHandler} className="sr-only" />
+          <input id="avatarUpload" name="avatar" type="file" accept="image/*" onChange={(e) => { avatar.changeHandler(e); e.target.value = ""; }} className="sr-only" />
           <label
             htmlFor="avatarUpload"
             aria-label="Choose a new profile picture"
@@ -171,19 +173,19 @@ export default function MyProfileDetailsPage() {
         <div className="nb-stagger flex min-w-0 flex-col gap-6 [--nb-stagger-start:300ms]">
           {/* Account */}
           <section aria-labelledby="account-heading" className="rounded-2xl border-2 border-[var(--nb-border-color)] bg-card p-5 shadow-[var(--nb-shadow-sm)] sm:p-6">
-            <h3 id="account-heading" className="flex items-center gap-2 text-lg font-extrabold text-foreground">
+            <h3 id="account-heading" className="scroll-mt-24 flex items-center gap-2 text-lg font-extrabold text-foreground">
               <span aria-hidden="true" className="flex size-7 items-center justify-center rounded-lg border-2 border-[var(--nb-border-color)] bg-secondary text-on-color"><UserIcon className="size-4" /></span>
               Account
             </h3>
-            <div className="mt-4 grid gap-4 md:grid-cols-2">
+            <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
               <Field id="profile-updatedUsername" label="Username" icon={UserIcon}>
                 <Input id="profile-updatedUsername" type="text" value={updatedUsername.value} onChange={updatedUsername.changeHandler} className="pl-10" />
               </Field>
               <Field id="profile-updatedEmail" label="Email address" icon={Mail}>
                 <Input id="profile-updatedEmail" type="email" value={updatedEmail.value} onChange={updatedEmail.changeHandler} className="pl-10" />
               </Field>
-              <Field id="profile-password" label="New password" hint="Leave blank to keep your current one" icon={Lock} className="md:col-span-2">
-                <Input id="profile-password" type="password" placeholder="New password" value={updatedPassword.value} onChange={updatedPassword.changeHandler} className="pl-10" />
+              <Field id="profile-password" label="New password" hint="At least 6 characters. Leave blank to keep your current one" icon={Lock} className="md:col-span-2">
+                <Input id="profile-password" type="password" autoComplete="new-password" placeholder="New password" value={updatedPassword.value} onChange={updatedPassword.changeHandler} className="pl-10" />
               </Field>
             </div>
           </section>
@@ -194,7 +196,7 @@ export default function MyProfileDetailsPage() {
               <span aria-hidden="true" className="flex size-7 items-center justify-center rounded-lg border-2 border-[var(--nb-border-color)] bg-nb-accent text-on-color"><HatGlasses className="size-4" /></span>
               Privacy
             </h3>
-            <div className="mt-4 grid gap-4 md:grid-cols-2">
+            <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
               {/* Anonymous */}
               <div className={cn("flex flex-col gap-4 rounded-2xl border-2 p-4 transition-colors duration-300", updatedIsAnonymous ? "border-[var(--nb-border-color)] bg-nb-accent/20" : "border-[var(--nb-line)] bg-muted/50")}>
                 <div className="flex items-center gap-4">

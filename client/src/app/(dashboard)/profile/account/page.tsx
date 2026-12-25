@@ -3,13 +3,15 @@
 import { useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { RootState } from "@/store/store";
-import { useRouter } from "next/navigation";
 import { toast } from "@/hooks/use-toast";
 import { Trash2, ShieldAlert, MessageSquare, Inbox, Send, Megaphone, Users, User, UserX, X, type LucideIcon } from "lucide-react";
+import { fetchRooms } from "@/lib/chats";
 import { cn } from "@/lib/utils";
 
 import { deleteMyAccountApi } from "@/api/user.api";
-import { setIsLoggedIn, setUser } from "@/store/slices/auth.slice";
+import { useEndSession } from "@/hooks/useEndSession";
+import { setMyPrivateChatRooms } from "@/store/slices/echo_link.slice";
+import { setMumbles } from "@/store/slices/echo_mumble.slice";
 import { handleDeleteAllEchoLinkApi } from "@/api/echo_link.api";
 import { deleteAllMessagesInEchoShoutApi } from "@/api/echo_shout.api";
 import { deleteAllSentMumblesApi, deleteAllRecievedMumblesApi } from "@/api/echo_mumble.api";
@@ -30,7 +32,7 @@ interface DangerAction {
 }
 
 export default function MyAccountPage() {
-  const router = useRouter();
+  const endSession = useEndSession();
   const dispatch = useDispatch();
   const { user } = useSelector((state: RootState) => state.auth);
   const [pendingAction, setPendingAction] = useState<DangerAction | null>(null);
@@ -38,10 +40,7 @@ export default function MyAccountPage() {
 
   const deleteAccount = async () => {
     await deleteMyAccountApi();
-    dispatch(setUser(null));
-    dispatch(setIsLoggedIn(false));
-    localStorage.setItem("allowFetch", "false");
-    router.push("/");
+    endSession(); // the dashboard then returns to the sign-in page
   };
 
   const dataActions: DangerAction[] = [
@@ -54,7 +53,10 @@ export default function MyAccountPage() {
       confirmTitle: "Delete all your private chats?",
       done: "Your private chats were deleted.",
       failed: "We couldn't delete your chats. Please try again.",
-      run: handleDeleteAllEchoLinkApi,
+      run: async () => {
+        await handleDeleteAllEchoLinkApi();
+        dispatch(setMyPrivateChatRooms(await fetchRooms()));
+      },
     },
     {
       label: "Received Mumbles",
@@ -65,7 +67,10 @@ export default function MyAccountPage() {
       confirmTitle: "Delete all your received Mumbles?",
       done: "Your received Mumbles were deleted.",
       failed: "We couldn't delete your received Mumbles. Please try again.",
-      run: deleteAllRecievedMumblesApi,
+      run: async () => {
+        await deleteAllRecievedMumblesApi();
+        dispatch(setMumbles([]));
+      },
     },
     {
       label: "Sent Mumbles",
@@ -120,7 +125,7 @@ export default function MyAccountPage() {
   return (
     <div className="nb-stagger mx-auto max-w-3xl space-y-8 [--nb-stagger-start:150ms]">
       <div>
-        <h2 className="text-3xl font-extrabold tracking-tight text-foreground">Settings</h2>
+        <h1 className="text-3xl font-extrabold tracking-tight text-foreground">Settings</h1>
         <p className="mt-2 text-sm font-medium text-muted-foreground sm:text-base">
           Permanently delete parts of your EchoRealm data, or your whole account.
         </p>
@@ -141,7 +146,7 @@ export default function MyAccountPage() {
       {/* Data */}
       <section aria-labelledby="data-heading" className="space-y-3">
         <div>
-          <h3 id="data-heading" className="text-lg font-extrabold text-foreground">Delete your data</h3>
+          <h2 id="data-heading" className="text-lg font-extrabold text-foreground">Delete your data</h2>
           <p className="text-sm font-medium text-muted-foreground">Your account stays. Only the selected content is removed.</p>
         </div>
         <ul className="divide-y-2 divide-[var(--nb-line)] overflow-hidden rounded-xl border-2 border-[var(--nb-border-color)] bg-card">
@@ -153,7 +158,7 @@ export default function MyAccountPage() {
                   <Icon className="size-5" />
                 </span>
                 <div className="min-w-0 flex-1 space-y-1.5">
-                  <h4 className="text-sm font-extrabold text-foreground">{action.label}</h4>
+                  <h3 className="text-sm font-extrabold text-foreground">{action.label}</h3>
                   <p className="text-sm font-medium text-muted-foreground">{action.desc}</p>
                   {action.scope && (
                     <p className={cn("inline-flex items-center gap-1.5 text-xs font-bold", action.scope.others ? "text-nb-danger-text" : "text-muted-foreground")}>
@@ -178,14 +183,14 @@ export default function MyAccountPage() {
 
       {/* Account */}
       <section aria-labelledby="account-delete-heading" className="rounded-xl border-2 border-nb-danger-text bg-destructive/5 p-5 sm:p-6">
-        <div className="flex items-start gap-4">
+        <div className="flex flex-col items-start gap-4 sm:flex-row">
           <span aria-hidden="true" className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-destructive text-on-color">
             <UserX className="size-5" />
           </span>
           <div className="min-w-0 flex-1">
-            <h3 id="account-delete-heading" className="text-lg font-extrabold text-foreground">Delete your account</h3>
+            <h2 id="account-delete-heading" className="text-lg font-extrabold text-foreground">Delete your account</h2>
             <p className="mt-1 text-sm font-medium text-muted-foreground">This closes your EchoRealm account for good. You&apos;ll lose:</p>
-            <ul className="mt-3 grid gap-x-6 gap-y-1.5 text-sm font-semibold text-foreground sm:grid-cols-2">
+            <ul className="mt-3 grid grid-cols-1 gap-x-6 gap-y-1.5 text-sm font-semibold text-foreground sm:grid-cols-2">
               {["Your profile, picture and username", "Your friends and friend requests", "Your chats and group memberships", "Your Mumbles and EchoShout posts"].map((item) => (
                 <li key={item} className="flex items-start gap-2">
                   <X className="mt-0.5 size-4 shrink-0 text-nb-danger-text" aria-hidden="true" />
@@ -196,7 +201,7 @@ export default function MyAccountPage() {
             <p className="mt-4 text-sm font-medium text-muted-foreground">
               You&apos;ll be asked to type your username to confirm.
             </p>
-            <Button variant="destructive" className="mt-4 shadow-none hover:shadow-none" onClick={() => ask(accountAction)}>
+            <Button variant="destructive" className="mt-4 max-w-full shadow-none hover:shadow-none" onClick={() => ask(accountAction)}>
               <Trash2 className="h-4 w-4" aria-hidden="true" />
               Delete my account
             </Button>

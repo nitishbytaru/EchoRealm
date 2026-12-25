@@ -6,6 +6,8 @@ import { Paperclip, X, Send, AlertCircle, Loader2 } from "lucide-react";
 import { useFileHandler } from "@/hooks/useFileHandler";
 import { useInputValidation } from "@/hooks/useInputValidation";
 import { handleKeyPress } from "@/utils/helpers/micro_funcs";
+import { errorMessage } from "@/lib/api";
+import { newClientId } from "@/lib/clientId";
 import { cn } from "@/lib/utils";
 
 interface MessageBarProps {
@@ -20,6 +22,7 @@ interface MessageBarProps {
 
 const CHARACTER_LIMIT = 55;
 const COUNTER_THRESHOLD = 40;
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024; // the server's limit
 
 /** The composer: one outlined sticker bar with attach, text, counter and a yellow send button. */
 export const MessageBar: React.FC<MessageBarProps> = ({
@@ -34,7 +37,9 @@ export const MessageBar: React.FC<MessageBarProps> = ({
   const inputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [isSending, setIsSending] = useState(false);
-  const [sendFailed, setSendFailed] = useState(false);
+  const [problem, setProblem] = useState("");
+  // Kept across retries of the same message, so the server saves it once even if its reply got lost.
+  const failedSend = useRef<{ id: string; text: string; file: File | null } | null>(null);
 
   const previewUrl = useMemo(() => (attachments.file ? URL.createObjectURL(attachments.file) : null), [attachments.file]);
   useEffect(() => () => {
@@ -63,7 +68,7 @@ export const MessageBar: React.FC<MessageBarProps> = ({
 
   const length = message.value.length;
   const isOverLimit = length > CHARACTER_LIMIT;
-  const canSend = !isSending && !isOverLimit && message.value.trim().length > 0;
+  const canSend = !isSending && !isOverLimit && (message.value.trim().length > 0 || Boolean(attachments.file));
 
   const sendCurrentMessage = async () => {
     if (!canSend) return;
@@ -71,19 +76,25 @@ export const MessageBar: React.FC<MessageBarProps> = ({
     const text = message.value;
     const file = attachments.file;
     const formData = new FormData();
+    const retried = failedSend.current;
+    const clientId = retried && retried.text === text && retried.file === file ? retried.id : newClientId();
     formData.append("message", text);
+    formData.append("clientId", clientId);
     if (file) formData.append("attachments", file);
 
     message.clear();
     clearAttachment();
-    setSendFailed(false);
+    setProblem("");
+    failedSend.current = null;
     setIsSending(true);
     try {
       await onSend(formData);
-    } catch {
-      message.setValue(text);
+    } catch (error) {
+      failedSend.current = { id: clientId, text, file };
+      // Keep anything typed while it was sending.
+      message.setValue((typed) => [text, typed].filter(Boolean).join(" "));
       attachments.setFile(file);
-      setSendFailed(true);
+      setProblem(errorMessage(error, "That didn't send. It's still here, so you can try again."));
     } finally {
       setIsSending(false);
       inputRef.current?.focus();
@@ -92,10 +103,10 @@ export const MessageBar: React.FC<MessageBarProps> = ({
 
   return (
     <div className="flex-none">
-      {sendFailed && (
+      {problem && (
         <p role="alert" className="mb-2 flex items-center gap-2 text-sm font-bold text-nb-danger-text">
           <AlertCircle className="h-4 w-4 shrink-0" />
-          That didn&apos;t send. Your message is still here, so you can try again.
+          {problem}
         </p>
       )}
 
@@ -139,7 +150,16 @@ export const MessageBar: React.FC<MessageBarProps> = ({
             name="attachments"
             type="file"
             accept="image/*"
-            onChange={attachments.changeHandler}
+            onChange={(e) => {
+              const picked = e.target.files?.[0];
+              if (picked && (!picked.type.startsWith("image/") || picked.size > MAX_IMAGE_BYTES)) {
+                e.target.value = "";
+                setProblem("Pick an image up to 10 MB.");
+                return;
+              }
+              setProblem("");
+              attachments.changeHandler(e);
+            }}
             className="sr-only"
           />
         </label>
@@ -150,7 +170,7 @@ export const MessageBar: React.FC<MessageBarProps> = ({
           aria-label={placeholder}
           aria-invalid={isOverLimit || undefined}
           className="nb-composer-input h-9 min-w-0 flex-1 bg-transparent px-2 text-base font-medium text-foreground outline-none placeholder:text-muted-foreground md:text-sm"
-          placeholder={attachments.file ? "Add a caption" : placeholder}
+          placeholder={attachments.file ? "Add a caption (optional)" : placeholder}
           onChange={handleChange}
           value={message.value}
           onKeyDown={(e) => handleKeyPress(e, sendCurrentMessage)}

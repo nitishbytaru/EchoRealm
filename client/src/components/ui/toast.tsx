@@ -16,7 +16,8 @@ const ToastViewport = React.forwardRef<
   <ToastPrimitives.Viewport
     ref={ref}
     className={cn(
-      "nb-toast-viewport fixed top-0 z-[100] flex max-h-screen w-full flex-col-reverse gap-3 p-4 sm:bottom-0 sm:right-0 sm:top-auto sm:flex-col sm:p-6 md:max-w-[420px]",
+      // From sm up, raised clear of the Save bar and message box. Only the pop-ups themselves catch clicks.
+      "nb-toast-viewport pointer-events-none fixed top-0 z-[100] flex max-h-screen w-full flex-col-reverse gap-3 p-4 sm:top-auto sm:right-0 sm:bottom-40 sm:max-w-[420px] sm:flex-col sm:p-6 md:bottom-22",
       className
     )}
     {...props}

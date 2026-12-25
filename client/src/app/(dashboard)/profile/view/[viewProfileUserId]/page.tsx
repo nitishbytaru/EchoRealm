@@ -24,6 +24,8 @@ import {
   updateViewingProfileUserDetails,
   setViewingProfileUserDetails,
 } from "@/store/slices/user.slice";
+import LoadError from "@/components/LoadError";
+import { errorMessage, statusOf } from "@/lib/api";
 import { RootState } from "@/store/store";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -45,7 +47,8 @@ export default function ViewProfilePage({ params }: PageProps) {
   const [friends, setFriends] = useState<number | undefined>(undefined);
   const [likingId, setLikingId] = useState<string | null>(null);
   const [splMumble, setSplMumble] = useState<any>(null);
-  const [isPending, setIsPending] = useState(false);
+  const [failure, setFailure] = useState<{ id: string; missing: boolean } | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
   const [relationship, setRelationship] = useState<"none" | "friend" | "requested">("none");
   const isSelf = user?._id === viewProfileUserId;
   const router = useRouter();
@@ -71,7 +74,7 @@ export default function ViewProfilePage({ params }: PageProps) {
       toast.success("Friend request sent.");
     } catch (error) {
       console.error("Error sending friend request:", error);
-      toast.error("That request didn't send. Please try again.");
+      toast.error(errorMessage(error, "That request didn't send. Please try again."));
     }
   };
 
@@ -79,7 +82,7 @@ export default function ViewProfilePage({ params }: PageProps) {
     const fetchData = async () => {
       if (!viewProfileUserId) return;
       try {
-        setIsPending(true);
+        setFailure(null);
         const response = await getUsersWithMumbles(viewProfileUserId);
         if (response?.data?.selectedUserProfileDetailsResponse) {
           dispatch(
@@ -90,20 +93,17 @@ export default function ViewProfilePage({ params }: PageProps) {
         }
       } catch (error) {
         console.error("Error fetching user profile:", error);
-        toast.error("Failed to load profile details.");
-      } finally {
-        setIsPending(false);
+        setFailure({ id: viewProfileUserId, missing: [400, 404].includes(statusOf(error) ?? 0) });
       }
     };
 
     fetchData();
-  }, [dispatch, viewProfileUserId]);
+  }, [dispatch, viewProfileUserId, reloadKey]);
 
   useEffect(() => {
     const fetchStats = async () => {
       if (!viewProfileUserId) return;
       try {
-        setIsPending(true);
         const response = await fetchMostLikedMumbleWithLikesAndFriendsApi(
           viewProfileUserId
         );
@@ -118,8 +118,6 @@ export default function ViewProfilePage({ params }: PageProps) {
         }
       } catch (error) {
         console.error("Error fetching profile stats:", error);
-      } finally {
-        setIsPending(false);
       }
     };
 
@@ -156,7 +154,19 @@ export default function ViewProfilePage({ params }: PageProps) {
   }
 
   const person = viewingProfileUserDetails;
-  if (!person || (isPending && person?._id && person._id !== viewProfileUserId)) {
+  if (failure?.id === viewProfileUserId) {
+    return failure.missing ? (
+      <PeopleEmpty
+        icon={<Eye className="size-7" />}
+        title="Nobody here"
+        text="This person isn't on EchoRealm, or their account was deleted."
+        action={<Link href="/profile/find-users" className={buttonVariants({})}>Find people</Link>}
+      />
+    ) : (
+      <LoadError what="this profile" onRetry={() => setReloadKey((k) => k + 1)} />
+    );
+  }
+  if (person?._id !== viewProfileUserId) {
     return <Loading label="Opening profile" />;
   }
 
@@ -214,7 +224,7 @@ export default function ViewProfilePage({ params }: PageProps) {
       )}
 
       {/* Hero: their ID badge */}
-      <section aria-label={`@${name}'s profile`} className="nb-sticker-in relative grid overflow-hidden rounded-2xl border-2 border-[var(--nb-border-color)] bg-card shadow-[var(--nb-shadow)] sm:grid-cols-[14rem_minmax(0,1fr)] lg:grid-cols-[17rem_minmax(0,1fr)]">
+      <section aria-label={`@${name}'s profile`} className="nb-sticker-in relative grid grid-cols-1 overflow-hidden rounded-2xl border-2 border-[var(--nb-border-color)] bg-card shadow-[var(--nb-shadow)] sm:grid-cols-[14rem_minmax(0,1fr)] lg:grid-cols-[17rem_minmax(0,1fr)]">
         <div className={cn("relative flex items-center justify-center overflow-hidden border-b-2 border-[var(--nb-line)] py-7 sm:border-r-2 sm:border-b-0", chipColor(name))}>
           <div aria-hidden="true" className="nb-dotgrid absolute inset-0 opacity-70 [mask-image:none]" />
           <Sparkle className="absolute top-4 left-4 w-6" />
@@ -225,7 +235,7 @@ export default function ViewProfilePage({ params }: PageProps) {
               <AvatarImage src={person?.avatar?.url} className="object-cover" />
               <AvatarFallback className="rounded-[0.4rem] bg-muted text-4xl font-extrabold text-foreground">{name.slice(0, 2).toUpperCase()}</AvatarFallback>
             </Avatar>
-            <p className="mt-2 text-center text-sm font-extrabold text-foreground"><span className="opacity-55">@</span>{name}</p>
+            <p className="mt-2 max-w-32 truncate text-center text-sm font-extrabold text-foreground lg:max-w-36"><span className="opacity-55">@</span>{name}</p>
           </div>
         </div>
 
@@ -237,10 +247,10 @@ export default function ViewProfilePage({ params }: PageProps) {
                 {relationStamp.text}
               </span>
             )}
-            <h1 className="truncate text-4xl leading-none font-extrabold tracking-tight text-foreground sm:text-5xl">{name}</h1>
+            <h1 title={name} className="truncate text-4xl leading-none font-extrabold tracking-tight text-foreground sm:text-5xl">{name}</h1>
           </div>
 
-          <dl className="grid max-w-sm grid-cols-2 gap-3">
+          <div className="grid max-w-sm grid-cols-2 gap-3">
             {[
               { label: "Friends", value: friends, Icon: UserCheck, fill: "bg-secondary", tilt: "-rotate-1" },
               { label: "Likes", value: likes, Icon: Heart, fill: "bg-destructive", tilt: "rotate-1" },
@@ -254,9 +264,9 @@ export default function ViewProfilePage({ params }: PageProps) {
                   <tile.Icon className="size-4" />
                 </span>
                 <span>
-                  <dd className="text-2xl leading-none font-extrabold text-foreground">
+                  <span className="block text-2xl leading-none font-extrabold text-foreground">
                     {tile.value === undefined ? (
-                      <span className="inline-flex h-6 items-center gap-1" aria-label="Loading">
+                      <span className="inline-flex h-6 items-center gap-1" role="img" aria-label="Loading">
                         <span className="auth-dot !size-1.5 !bg-[var(--nb-border-color)]" />
                         <span className="auth-dot !size-1.5 !bg-[var(--nb-border-color)]" />
                         <span className="auth-dot !size-1.5 !bg-[var(--nb-border-color)]" />
@@ -264,12 +274,12 @@ export default function ViewProfilePage({ params }: PageProps) {
                     ) : (
                       <CountUp value={tile.value} />
                     )}
-                  </dd>
-                  <dt className="mt-1 text-xs font-bold uppercase tracking-wide text-muted-foreground">{tile.label}</dt>
+                  </span>
+                  <span className="block mt-1 text-xs font-bold uppercase tracking-wide text-muted-foreground">{tile.label}</span>
                 </span>
               </div>
             ))}
-          </dl>
+          </div>
 
           {!isSelf && (
             <div className="flex flex-wrap gap-2">
