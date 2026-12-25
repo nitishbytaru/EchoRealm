@@ -3,6 +3,9 @@ import { app } from "./app.js";
 import connectDB from "./config/db/index.js";
 import { createServer } from "http";
 import { Server } from "socket.io";
+import cookie from "cookie";
+import { allowedOrigins } from "./config/origins.js";
+import { userIdFromToken } from "./middleware/auth.middleware.js";
 
 // Create HTTP server
 const httpServer = createServer(app);
@@ -10,30 +13,23 @@ const httpServer = createServer(app);
 // Initialize Socket.IO with CORS configuration
 export const io = new Server(httpServer, {
   cors: {
-    origin: [process.env.FRONTEND_URL, "http://localhost:3000", "http://127.0.0.1:3000", "http://localhost:5000", "http://127.0.0.1:5000"].filter(Boolean),
+    origin: allowedOrigins,
     credentials: true,
   },
 });
 
-// Socket connections
-io.on("connection", (socket) => {
-  //This is the soket connections for the ECHOLINK
-  socket.on("joinEchoLink", (uniqueRoomId) => {
-    socket.join(uniqueRoomId);
-  });
-
-  socket.on("joinGroupChat", (_id) => {
-    // console.log(`joined group ${_id}`);
-    socket.join(_id);
-  });
-
-  socket.on("joinMyPersonalRoom", (myRoomId) => {
-    socket.join(myRoomId);
-  });
-
-  socket.on("disconnect", () => {
-    // console.log("User disconnected");
-  });
+// Every socket belongs to a signed-in user and only hears that user's own room.
+// Controllers decide who gets an event, so clients can't join anything themselves.
+io.use(async (socket, next) => {
+  try {
+    const cookies = cookie.parse(socket.handshake.headers.cookie || "");
+    const userId = await userIdFromToken(cookies["echo-token"]);
+    if (!userId) return next(new Error("Not signed in"));
+    socket.join(userId);
+    next();
+  } catch (error) {
+    next(error);
+  }
 });
 
 // Database connections

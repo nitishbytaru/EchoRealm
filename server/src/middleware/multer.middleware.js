@@ -1,26 +1,28 @@
-// understand this entire code
+import { randomUUID } from "node:crypto";
+import { rm } from "node:fs/promises";
 import multer from "multer";
+import { HttpError } from "../utils/validate.js";
 
 const storage = multer.diskStorage({
-  destination: function (req, file, cb) {
-    cb(null, "./public/temp");
-  },
-  filename: function (req, file, cb) {
-    cb(null, file.originalname);
-  },
+  destination: "./public/temp",
+  // A random name: two people can upload "image.jpg" at the same moment.
+  filename: (req, file, cb) => cb(null, randomUUID()),
 });
 
-const upload = multer({ storage });
+const multerUpload = multer({
+  storage,
+  limits: { fileSize: 10 * 1024 * 1024 },
+  fileFilter: (req, file, cb) =>
+    file.mimetype.startsWith("image/") ? cb(null, true) : cb(new HttpError(400, "Only images can be uploaded.")),
+});
 
-const conditionalMulter = (fields) => (req, res, next) => {
-  if (
-    req.headers["content-type"] &&
-    req.headers["content-type"].startsWith("multipart/form-data")
-  ) {
-    upload.fields(fields)(req, res, next);
-  } else {
-    next();
-  }
+/** Accepts one image per named field, and removes the temp files once the response is done. */
+export const uploadImages = (name) => {
+  const handler = multerUpload.fields([{ name, maxCount: 1 }]);
+  return (req, res, next) => {
+    res.on("close", () => {
+      Object.values(req.files || {}).flat().forEach((file) => rm(file.path, { force: true }).catch(() => {}));
+    });
+    handler(req, res, next);
+  };
 };
-
-export { upload, conditionalMulter };

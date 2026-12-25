@@ -7,7 +7,7 @@ import {
   searchUserById,
   getMostLikedMumbleWithLikesAndFriends,
 } from "../controller/user.controller.js";
-import { upload } from "../../../middleware/multer.middleware.js";
+import { uploadImages } from "../../../middleware/multer.middleware.js";
 import { isAuthenticated } from "../../../middleware/auth.middleware.js";
 
 const router = Router();
@@ -22,7 +22,7 @@ router.route("/search/username/:username").get(searchUsers);
 router.route("/user/:userId").get(getUsersWithMumbles);
 router
   .route("/user")
-  .patch(upload.fields([{ name: "avatar", maxCount: 1 }]), updateCurrUserData);
+  .patch(uploadImages("avatar"), updateCurrUserData);
 router.route("/account").delete(deleteMyAccount);
 
 export default router;

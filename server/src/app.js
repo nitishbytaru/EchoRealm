@@ -1,21 +1,32 @@
 import express from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
+import { allowedOrigins } from "./config/origins.js";
+import { errorHandler } from "./utils/validate.js";
 
 const app = express();
 
 app.use(
   cors({
-    origin: [process.env.FRONTEND_URL, "http://localhost:3000", "http://127.0.0.1:3000", "http://localhost:5000", "http://127.0.0.1:5000"].filter(Boolean),
+    origin: allowedOrigins,
     credentials: true,
   })
 );
 
 
+// The login cookie is sent from any website, so refuse changes that start on one that isn't ours (CSRF).
+// CORS alone only hides the reply. Tools that aren't browsers send no Origin.
+app.use((req, res, next) => {
+  const { origin } = req.headers;
+  if (origin && !["GET", "HEAD", "OPTIONS"].includes(req.method) && !allowedOrigins.includes(origin)) {
+    return res.status(403).json({ message: "Requests from this website aren't allowed." });
+  }
+  next();
+});
+
 //middlewares
 app.use(express.json({ limit: "16kb" }));
 app.use(express.urlencoded({ extended: true, limit: "16kb" }));
-app.use(express.static("public"));
 app.use(cookieParser());
 
 //importing routes
@@ -33,5 +44,8 @@ app.use("/api/echoShout", echoShoutRoute);
 app.use("/api/echoMumble", echoMumbleRoute);
 app.use("/api/echoLink", echoLinkRoute);
 app.use("/api/friends", friendsRoute);
+
+app.use((req, res) => res.status(404).json({ message: "Not found" }));
+app.use(errorHandler);
 
 export { app };

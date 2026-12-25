@@ -35,3 +35,7 @@ userFriend.index({ userId: 1 });
 
 export const UserFriend =
   mongoose.models.UserFriend || model("UserFriend", userFriend);
+
+/** True if either person has blocked the other. */
+export const isBlockedBetween = async (a, b) =>
+  Boolean(await UserFriend.exists({ $or: [{ userId: a, blockedUsers: b }, { userId: b, blockedUsers: a }] }));

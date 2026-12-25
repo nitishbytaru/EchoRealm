@@ -1,9 +1,7 @@
 const asyncHandler = (requestHandler) => {
   return (req, res, next) => {
-    Promise.resolve(requestHandler(req, res, next)).catch((err) => {
-      console.error("API ERROR:", err);
-      next(err);
-    });
+    // Errors go to the error handler in app.js.
+    Promise.resolve(requestHandler(req, res, next)).catch(next);
   };
 };
 

@@ -7,6 +7,10 @@ const echoShout = new Schema(
       default: "anonymous",
       index: true,
     },
+    // Who posted it. Left empty for anonymous posts, so they can't be traced.
+    senderId: { type: Schema.Types.ObjectId, ref: "User", default: null, index: true },
+    // Set by the client so a retried send isn't saved twice.
+    clientId: String,
     attachments: [
       {
         publicId: {
@@ -21,7 +25,7 @@ const echoShout = new Schema(
     ],
     message: {
       type: String,
-      required: true,
+      default: "", // empty when only a picture was sent
     },
     mentions: [
       {

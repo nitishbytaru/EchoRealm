@@ -3,72 +3,58 @@ import { EchoShout } from "../models/echo_shout.model.js";
 import { User } from "../../user/models/user.model.js";
 import { asyncHandler } from "../../../utils/async_handler.js";
 import { uploadToCloudinary } from "../../../config/cloudinary/cloudinary.js";
+import { cleanClientId, cleanMessage, HttpError, isId, paging, parseJson } from "../../../utils/validate.js";
 
 export const getMessages = asyncHandler(async (req, res) => {
-  const { page = 1, limit = 7 } = req.query;
+  const { page, limit } = paging(req.query);
 
-  const messages = await EchoShout.find().populate({
-    path: "mentions",
-    select: "username",
-  });
-
-  const totalMessages = messages.length;
-  const startIndex = Math.max(totalMessages - page * limit, 0);
-  const endIndex = Math.max(totalMessages - (page - 1) * limit, 0);
-
-  const paginatedMessages = messages.slice(startIndex, endIndex);
+  const totalMessages = await EchoShout.countDocuments();
+  const newestFirst = await EchoShout.find()
+    .sort({ _id: -1 })
+    .skip((page - 1) * limit)
+    .limit(limit)
+    .populate("mentions", "username");
 
   res.status(200).json({
     message: "Messages retrieved successfully",
-    messages: paginatedMessages,
+    messages: newestFirst.reverse(),
     totalMessages,
-    currentPage: parseInt(page, 10),
-    hasMoreMessages: startIndex > 0,
+    currentPage: page,
+    hasMoreMessages: page * limit < totalMessages,
   });
 });
 
+const mentionIds = (text) => {
+  if (!text) return [];
+  const list = parseJson(text, "Those mentions aren't valid.");
+  const ids = Array.isArray(list) ? list.map((m) => m?._id ?? m) : [null];
+  if (!ids.every(isId)) throw new HttpError(400, "Those mentions aren't valid.");
+  return [...new Set(ids)];
+};
+
 export const sendMessage = asyncHandler(async (req, res) => {
-  let attachments = null;
-  let { message, mentions } = req.body;
-  if (mentions) {
-    mentions = JSON.parse(mentions);
-  }
-  let sender = await User.findById(req.user).select("-password");
+  const file = req.files?.attachments?.[0];
+  const message = cleanMessage(req.body.message, file);
+  const mentions = mentionIds(req.body.mentions);
+  const clientId = cleanClientId(req.body.clientId);
 
-  if (!sender?.isAnonymous) {
-    sender = sender.username;
-  } else {
-    sender = "anonymous";
-  }
+  const user = await User.findById(req.user).select("username isAnonymous");
+  const sender = user.isAnonymous ? "anonymous" : user.username;
 
-  if (!message || !sender)
-    return res.status(405).json({ message: "enter a message" });
+  const saved = clientId && (await EchoShout.findOne({ clientId, sender }).populate("mentions", "username"));
+  if (saved) return res.status(200).json({ message: "message sent succesfully", latestEchoShoutMessage: saved });
 
-  if (req.files.attachments) {
-    const attachmentsLocalPath = req.files?.attachments[0]?.path;
+  const attachment = file && (await uploadToCloudinary(file.path));
 
-    if (!attachmentsLocalPath) {
-      return res.status(400).json({ message: "Avatar file is required" });
-    }
-
-    attachments = await uploadToCloudinary(attachmentsLocalPath);
-
-    if (!attachments) {
-      return res.status(400).json({ message: "Avatar file is required" });
-    }
-  }
-
-  const createdMessage = await EchoShout.create({
+  const latestEchoShoutMessage = await EchoShout.create({
     message,
     mentions,
-    attachments: { url: attachments?.url, publicId: attachments?.public_id },
+    clientId,
+    attachments: attachment ? [{ url: attachment.url, publicId: attachment.public_id }] : [],
     sender,
-    mentions,
+    senderId: user.isAnonymous ? null : user._id,
   });
-
-  const latestEchoShoutMessage = await EchoShout.findById(createdMessage._id)
-    .populate("sender", "username")
-    .populate("mentions", "username");
+  await latestEchoShoutMessage.populate("mentions", "username");
 
   io.emit("send_latest_echoShout_message", latestEchoShoutMessage);
 
@@ -78,6 +64,8 @@ export const sendMessage = asyncHandler(async (req, res) => {
 });
 
 export const deleteMyMessagesInEchoShout = asyncHandler(async (req, res) => {
-  await EchoShout.deleteMany({ sender: req.user });
-  res.status(204).json({ message: "all messages form you are deleted" });
+  const user = await User.findById(req.user).select("username");
+  // Older posts have only the username.
+  await EchoShout.deleteMany({ $or: [{ senderId: req.user }, { senderId: null, sender: user.username }] });
+  res.status(200).json({ message: "all messages form you are deleted" });
 });

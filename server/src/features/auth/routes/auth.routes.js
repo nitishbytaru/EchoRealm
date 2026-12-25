@@ -5,7 +5,6 @@ import {
   logoutUser,
   registerUser,
 } from "../controller/auth.controller.js";
-import { upload } from "../../../middleware/multer.middleware.js";
 import { isAuthenticated } from "../../../middleware/auth.middleware.js";
 
 const router = Router();

@@ -1,376 +1,258 @@
-// echoShout.controller.js
 import mongoose from "mongoose";
 import { io } from "../../../index.js";
 import { User } from "../../user/models/user.model.js";
 import { EchoLink } from "../models/echo_link.model.js";
-import { UserFriend } from "../../user/models/friends.model.js";
+import { isBlockedBetween, UserFriend } from "../../user/models/friends.model.js";
 import { asyncHandler } from "../../../utils/async_handler.js";
 import { uploadToCloudinary } from "../../../config/cloudinary/cloudinary.js";
 import { GroupChatRoom } from "../models/group_chat_room.model.js";
+import {
+  cleanClientId,
+  cleanMessage,
+  escapeRegex,
+  HttpError,
+  isId,
+  paging,
+  parseJson,
+  requireId,
+} from "../../../utils/validate.js";
+
+const PERSON = "_id username avatar";
+
+/** A private chat's ID is its two user IDs, so only those two may use it. */
+const requireMyRoom = (req) => {
+  const { roomId } = req.params;
+  const ids = roomId.split("-");
+  if (ids.length !== 2 || !ids.every(isId)) throw new HttpError(400, "That chat link isn't valid.");
+  if (!ids.includes(req.user)) throw new HttpError(403, "You're not part of this chat.");
+  return roomId;
+};
+
+const requireMyGroup = async (groupId, userId) => {
+  const group = await GroupChatRoom.findById(requireId(groupId)).select("groupChatRoomMembers admin");
+  if (!group) throw new HttpError(404, "That group doesn't exist anymore.");
+  if (!group.groupChatRoomMembers.some((id) => id.equals(userId))) {
+    throw new HttpError(403, "You're not in this group.");
+  }
+  return group;
+};
+
+const withPeople = (query) => query.populate("groupChatRoomMembers", "username").populate("admin", "username");
+
+/** The message to store, once its text and picture have been checked and uploaded. */
+const buildMessage = async (req) => {
+  const file = req.files?.attachments?.[0];
+  const message = cleanMessage(req.body.message, file);
+  const attachment = file && (await uploadToCloudinary(file.path));
+  return {
+    // Set here so the copy in latestMessage and the one in the list agree.
+    _id: new mongoose.Types.ObjectId(),
+    message,
+    clientId: cleanClientId(req.body.clientId),
+    receiver: { receiverId: req.body.receiver, messageStatus: "sent" },
+    sender: req.user,
+    attachments: attachment ? [{ url: attachment.url, publicId: attachment.public_id }] : [],
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  };
+};
+
+/** An earlier try of this same send, if it was saved. */
+const findSaved = async (Model, filter, req) => {
+  const clientId = cleanClientId(req.body.clientId);
+  if (!clientId) return null;
+  const doc = await Model.findOne(
+    { ...filter, messages: { $elemMatch: { clientId, sender: req.user } } },
+    { "messages.$": 1 }
+  );
+  return doc?.messages[0] ?? null;
+};
 
 export const sendEchoLinkMessage = asyncHandler(async (req, res) => {
-  let attachments = null;
-  const { receiver, message } = req.body;
+  const { receiver } = req.body;
   const sender = req.user;
+  cleanMessage(req.body.message, req.files?.attachments?.[0]);
+  requireId(receiver, "could not send the message");
+  if (receiver === sender) throw new HttpError(400, "You can't message yourself.");
+
+  const [receiverData, senderData] = await Promise.all([
+    User.findById(receiver).select(PERSON).lean(),
+    User.findById(sender).select(PERSON).lean(),
+  ]);
+  if (!receiverData) throw new HttpError(404, "That person isn't on EchoRealm anymore.");
+  if (await isBlockedBetween(sender, receiver)) throw new HttpError(403, "You can't message this person.");
 
   const uniqueChatId = [sender, receiver].sort().join("-");
+  const saved = await findSaved(EchoLink, { uniqueChatId }, req);
+  const latestMessage = saved || (await buildMessage(req));
 
-  if (!message) return res.status(405).json({ message: "enter a message" });
-
-  if (!receiver || !sender)
-    return res.status(406).json({ message: "could not send the message" });
-
-  if (req.files.attachments) {
-    const attachmentsLocalPath = req.files?.attachments[0]?.path;
-
-    if (!attachmentsLocalPath) {
-      return res.status(400).json({ message: "Avatar file is required" });
-    }
-
-    attachments = await uploadToCloudinary(attachmentsLocalPath);
-
-    if (!attachments) {
-      return res.status(400).json({ message: "Avatar file is required" });
-    }
+  if (!saved) {
+    await EchoLink.updateOne(
+      { uniqueChatId },
+      { $push: { messages: latestMessage }, $set: { latestMessage } },
+      { upsert: true }
+    );
+    // Each person gets the other's details, as their chat list shows them.
+    io.to(receiver).emit("send_latest_echoLink_message", { ...senderData, latestMessage, uniqueChatId });
+    io.to(receiver).emit("new_privte_message_received", { ...senderData, latestMessage, uniqueChatId });
+    io.to(sender).emit("send_latest_echoLink_message", { ...receiverData, latestMessage, uniqueChatId });
   }
 
-  const newMessage = {
-    message,
-    receiver: { receiverId: receiver },
-    sender,
-    attachments: {
-      url: attachments?.url,
-      publicId: attachments?.public_id,
-    },
-    messageStatus: "sent",
-  };
-
-  const latestEchoLinkMessage = await EchoLink.findOneAndUpdate(
-    { uniqueChatId },
-    {
-      $setOnInsert: { uniqueChatId },
-      $push: { messages: newMessage },
-      $set: { latestMessage: newMessage },
-    },
-    { new: true, upsert: true }
-  ).select("latestMessage uniqueChatId");
-
-  const receiverData = await User.findById(receiver)
-    .select("_id username avatar")
-    .lean();
-
-  const senderData = await User.findById(sender)
-    .select("_id username avatar")
-    .lean();
-
-  receiverData["latestMessage"] = latestEchoLinkMessage.latestMessage;
-  receiverData["uniqueChatId"] = latestEchoLinkMessage.uniqueChatId;
-  senderData["latestMessage"] = latestEchoLinkMessage.latestMessage;
-  senderData["uniqueChatId"] = latestEchoLinkMessage.uniqueChatId;
-
-  io.to(uniqueChatId).emit("send_latest_echoLink_message", receiverData);
-  io.emit("new_privte_message_received", senderData);
-
-  return res
-    .status(202)
-    .json({ message: "message sent succesfully", receiverData });
+  return res.status(202).json({
+    message: "message sent succesfully",
+    receiverData: { ...receiverData, latestMessage, uniqueChatId },
+  });
 });
 
 export const getMyPrivateFriends = asyncHandler(async (req, res) => {
-  const userId = new mongoose.Types.ObjectId(req.user);
+  const userId = req.user;
 
-  const userFriendData = await UserFriend.findOne({ userId });
-  const blockedUsers = userFriendData?.blockedUsers;
+  const record = await UserFriend.findOne({ userId }).select("blockedUsers");
+  const blocked = (record?.blockedUsers || []).map(String);
 
-  const blockedUsersForThisCurrentUser = blockedUsers || [];
+  // The list needs people and names, not every group message.
+  const groupChats = await withPeople(GroupChatRoom.find({ groupChatRoomMembers: userId }).select("-messages"));
 
-  let myPrivateFriendsIds = [];
+  const rooms = await EchoLink.find({ uniqueChatId: { $regex: userId } }, { uniqueChatId: 1, messages: { $slice: -1 } });
+  const latestByFriend = new Map(
+    rooms.map((r) => [r.uniqueChatId.split("-").find((id) => id !== userId), { uniqueChatId: r.uniqueChatId, latestMessage: r.messages[0] || null }])
+  );
 
-  const groupChats = await GroupChatRoom.find({
-    groupChatRoomMembers: { $in: [userId] },
-  })
-    .populate({
-      path: "groupChatRoomMembers",
-      select: "username",
-    })
-    .populate({
-      path: "admin",
-      select: "username",
-    });
-
-  // Fetch chat rooms that contain the user's ID in uniqueChatId
-  const myPrivateChatRooms = await EchoLink.find({
-    uniqueChatId: { $regex: req.user },
-  });
-
-  // Extract friend IDs by removing the user's ID and hyphen from uniqueChatId
-  myPrivateChatRooms.forEach((chatRoom) => {
-    const friendId = chatRoom?.uniqueChatId
-      .replace(userId, "")
-      .replace("-", "");
-    myPrivateFriendsIds.push(friendId);
-  });
-
-  // Fetch friend documents using the extracted IDs
-  const myPrivateFriends = await User.find({
-    _id: { $in: myPrivateFriendsIds, $nin: blockedUsersForThisCurrentUser },
-  })
+  const people = await User.find({ _id: { $in: [...latestByFriend.keys()].filter((id) => isId(id) && !blocked.includes(id)) } })
     .select("_id username avatar updatedAt")
     .lean();
 
-  // For each friend, fetch the latest message asynchronously
-  let myPrivateFriendsWithMessages = await Promise.all(
-    myPrivateFriends.map(async (friend) => {
-      const latestMessage = await EchoLink.findOne({
-        uniqueChatId: [friend._id, userId].sort().join("-"),
-      });
-
-      // Attach the latest message to the friend document, if found
-      return {
-        ...friend,
-        uniqueChatId: [friend._id, userId].sort().join("-"),
-        latestMessage: latestMessage?.messages?.at(-1) || null,
-      };
-    })
-  );
-
-  const roomswithPrivateChats = [
-    ...myPrivateFriendsWithMessages,
-    ...groupChats,
-  ];
-
-  return res.status(202).json({
+  return res.status(200).json({
     message: "Fetched your friends",
-    myPrivateFriendsWithMessages: roomswithPrivateChats,
+    myPrivateFriendsWithMessages: [...people.map((p) => ({ ...p, ...latestByFriend.get(String(p._id)) })), ...groupChats],
   });
 });
 
 export const markLatestMessageAsRead = asyncHandler(async (req, res) => {
-  const { roomId } = req.params;
+  const uniqueChatId = requireMyRoom(req);
 
-  if (!roomId) {
-    return res
-      .status(403)
-      .json({ message: "roomId is required to retrieve your messages" });
-  }
-
-  const privateMessages = await EchoLink.findOneAndUpdate(
-    { uniqueChatId: roomId },
-    { $set: { "latestMessage.receiver.messageStatus": "read" } },
-    { new: true }
+  // Only what was sent to me: opening a chat mustn't mark my own messages as read by them.
+  await EchoLink.updateOne(
+    { uniqueChatId },
+    { $set: { "messages.$[toMe].receiver.messageStatus": "read" } },
+    { arrayFilters: [{ "toMe.receiver.receiverId": new mongoose.Types.ObjectId(req.user) }] }
+  );
+  await EchoLink.updateOne(
+    { uniqueChatId, "latestMessage.receiver.receiverId": req.user },
+    { $set: { "latestMessage.receiver.messageStatus": "read" } }
   );
 
-  const messagesArrayUpdate = await EchoLink.findOneAndUpdate(
-    { uniqueChatId: roomId },
-    { $set: { "messages.$[].receiver.messageStatus": "read" } },
-    { new: true }
-  );
-
-  res.status(200).json({
-    message: "Latest message status updated to 'read' successfully",
-    privateMessages,
-  });
+  res.status(200).json({ message: "Latest message status updated to 'read' successfully" });
 });
 
 export const searchEchoLinkFriends = asyncHandler(async (req, res) => {
-  const { roomId } = req.params;
-  const userId = req.user;
+  const record = await UserFriend.findOne({ userId: req.user }).select("friends");
 
-  const { friends, blockedUsers } = await UserFriend.findOne({ userId });
+  const searchedUsers = await User.find({
+    username: { $regex: escapeRegex(req.params.roomId.trim()), $options: "i" },
+    _id: { $in: record?.friends || [] },
+  })
+    .select(PERSON)
+    .limit(5);
 
-  if (!roomId) {
-    return res.status(400).json({ message: "Search query is required" });
-  }
-
-  let searchedUsers = await User.find({
-    username: { $regex: roomId, $options: "i" },
-    _id: {
-      $in: friends,
-      $nin: [...blockedUsers, req.user],
-    },
-  }).limit(5);
-
-  res.status(203).json({ searchedUsers });
+  res.status(200).json({ searchedUsers });
 });
 
 export const getPrivateMessages = asyncHandler(async (req, res) => {
-  const { roomId } = req.params;
-  const { page = 1, limit = 7 } = req.query;
+  const { page, limit } = paging(req.query);
+  const chat = await EchoLink.findOne({ uniqueChatId: requireMyRoom(req) });
 
-  if (!roomId) {
-    res
-      .status(403)
-      .json({ message: "roomId is required to retrieve your messages" });
-  }
-
-  const privateMessages = await EchoLink.findOne({ uniqueChatId: roomId });
-
-  if (!privateMessages || !privateMessages.messages.length) {
-    return res
-      .status(204)
-      .json({ message: "No messages found for this chat room" });
-  }
-
-  const totalMessages = privateMessages.messages.length;
-  const startIndex = Math.max(totalMessages - page * limit, 0);
-  const endIndex = Math.max(totalMessages - (page - 1) * limit, 0);
-
-  const paginatedMessages = privateMessages.messages.slice(
-    startIndex,
-    endIndex
-  );
+  const all = chat?.messages || [];
+  const startIndex = Math.max(all.length - page * limit, 0);
+  const endIndex = Math.max(all.length - (page - 1) * limit, 0);
 
   res.status(200).json({
     message: "Messages retrieved successfully",
-    messages: paginatedMessages,
-    totalMessages,
-    currentPage: parseInt(page, 10),
+    messages: all.slice(startIndex, endIndex),
+    totalMessages: all.length,
+    currentPage: page,
     hasMoreMessages: startIndex > 0,
   });
 });
 
 export const deleteAllMyChatRooms = asyncHandler(async (req, res) => {
-  // Fetch chat rooms that contain the user's ID in uniqueChatId
-  await EchoLink.deleteMany({
-    uniqueChatId: { $regex: req.user },
-  });
-
-  return res.status(202).json({ message: "Deleted all your chats" });
+  await EchoLink.deleteMany({ uniqueChatId: { $regex: req.user } });
+  return res.status(200).json({ message: "Deleted all your chats" });
 });
 
 export const deleteChat = asyncHandler(async (req, res) => {
-  const { roomId } = req.params;
-
-  if (!roomId) {
-    return res.status(405).json({ message: "couldent clear messages" });
-  }
-
-  const response = await EchoLink.findOneAndUpdate(
-    { uniqueChatId: roomId },
-    {
-      $set: { messages: [] },
-    }
-  );
-
-  res.status(203).json({ message: "cleared the all messages" });
+  await EchoLink.updateOne({ uniqueChatId: requireMyRoom(req) }, { $set: { messages: [] }, $unset: { latestMessage: 1 } });
+  res.status(200).json({ message: "cleared the all messages" });
 });
 
 export const deleteChatRoom = asyncHandler(async (req, res) => {
-  const { roomId } = req.params;
-
-  if (!roomId) {
-    return res.status(405).json({ message: "couldent clear messages" });
-  }
-
-  await EchoLink.findOneAndDelete({ uniqueChatId: roomId });
-
-  res.status(203).json({ message: "Deleted the chat room" });
+  await EchoLink.deleteOne({ uniqueChatId: requireMyRoom(req) });
+  res.status(200).json({ message: "Deleted the chat room" });
 });
 
 //groupchat controllers
+
+/** Member IDs from the client. Anyone not in `already` must be a friend of the admin. */
+const cleanMembers = async (list, adminId, already = []) => {
+  const ids = Array.isArray(list) ? list.map((m) => m?._id || m?.id) : [null];
+  if (!ids.every(isId)) throw new HttpError(400, "Those group members aren't valid.");
+
+  const current = already.map(String);
+  const added = ids.filter((id) => id !== adminId && !current.includes(id));
+  const record = await UserFriend.findOne({ userId: adminId }).select("friends");
+  const friends = (record?.friends || []).map(String);
+  if (!added.every((id) => friends.includes(id))) throw new HttpError(400, "You can only add your friends to a group.");
+
+  return [...new Set([...ids, adminId])]; // the admin always stays
+};
+
 export const createNewGroupChat = asyncHandler(async (req, res) => {
-  const { groupName, groupMembers } = req.body;
-  const userId = req.user;
+  const groupName = typeof req.body.groupName === "string" ? req.body.groupName.trim() : "";
+  if (!groupName) throw new HttpError(400, "Give your group a name.");
+  if (groupName.length > 50) throw new HttpError(400, "Group names can be up to 50 characters.");
 
-  const avatarLocalPath = req.files?.groupProfilePicture[0]?.path;
+  const members = await cleanMembers(parseJson(req.body.groupMembers, "Those group members aren't valid."), req.user);
+  if (members.length < 2) throw new HttpError(400, "Add at least one friend to your group.");
 
-  if (!avatarLocalPath) {
-    return res.status(400).json({ message: "Avatar file is required" });
-  }
-
-  const avatar = await uploadToCloudinary(avatarLocalPath);
-
-  if (!avatar) {
-    return res.status(400).json({ message: "Avatar file is required" });
-  }
-
-  const members = JSON.parse(groupMembers).map((member) => member.id);
-  members.push(req.user);
+  const picture = req.files?.groupProfilePicture?.[0];
+  if (!picture) throw new HttpError(400, "Add a picture for your group.");
+  const avatar = await uploadToCloudinary(picture.path);
 
   const newGroup = await GroupChatRoom.create({
     groupProfile: { url: avatar.url, publicId: avatar.public_id },
     groupName,
     groupChatRoomMembers: members,
-    admin: userId,
+    admin: req.user,
   });
 
-  const newGroupDetails = await GroupChatRoom.findById(newGroup._id)
-    .populate({
-      path: "groupChatRoomMembers",
-      select: "username",
-    })
-    .populate({
-      path: "admin",
-      select: "username",
-    });
-
-  res.status(203).json({
+  res.status(201).json({
     message: "New group created successfully",
-    newGroupDetails,
+    newGroupDetails: await withPeople(GroupChatRoom.findById(newGroup._id)),
   });
 });
 
 export const getGroupChatDetails = asyncHandler(async (req, res) => {
   const { groupId } = req.params;
-
-  const groupDetails = await GroupChatRoom.findById(groupId)
-    .populate({
-      path: "groupChatRoomMembers",
-      select: "username",
-    })
-    .populate({
-      path: "admin",
-      select: "username",
-    });
-
-  res.status(209).json({ message: "group details sent", groupDetails });
+  await requireMyGroup(groupId, req.user);
+  res.status(200).json({
+    message: "group details sent",
+    groupDetails: await withPeople(GroupChatRoom.findById(groupId)),
+  });
 });
 
 export const sendGroupChatMessage = asyncHandler(async (req, res) => {
-  let attachments = null;
-  const { receiver, message } = req.body;
-  const sender = req.user;
+  const { receiver } = req.body;
+  cleanMessage(req.body.message, req.files?.attachments?.[0]);
+  const group = await requireMyGroup(receiver, req.user);
 
-  if (!message) return res.status(405).json({ message: "enter a message" });
+  const saved = await findSaved(GroupChatRoom, { _id: receiver }, req);
+  const latestMessage = saved || (await buildMessage(req));
 
-  if (!receiver || !sender)
-    return res.status(406).json({ message: "could not send the message" });
-
-  if (req.files.attachments) {
-    const attachmentsLocalPath = req.files?.attachments[0]?.path;
-
-    if (!attachmentsLocalPath) {
-      return res.status(400).json({ message: "Avatar file is required" });
-    }
-
-    attachments = await uploadToCloudinary(attachmentsLocalPath);
-
-    if (!attachments) {
-      return res.status(400).json({ message: "Avatar file is required" });
-    }
+  if (!saved) {
+    await GroupChatRoom.updateOne({ _id: receiver }, { $push: { messages: latestMessage } });
+    // To each current member, so people who left or were removed get nothing.
+    io.to(group.groupChatRoomMembers.map(String)).emit("new_groupChat_Message", latestMessage);
   }
-
-  const newMessage = {
-    message,
-    receiver: { receiverId: receiver },
-    sender,
-    attachments: {
-      url: attachments?.url,
-      publicId: attachments?.public_id,
-    },
-    messageStatus: "sent",
-  };
-
-  const { messages } = await GroupChatRoom.findByIdAndUpdate(
-    receiver,
-    {
-      $push: { messages: newMessage },
-    },
-    { new: true, upsert: true }
-  );
-  const latestMessage = messages.at(-1);
-
-  io.to(receiver).emit("new_groupChat_Message", latestMessage);
 
   return res
     .status(202)
@@ -379,38 +261,22 @@ export const sendGroupChatMessage = asyncHandler(async (req, res) => {
 
 export const leaveGroupChat = asyncHandler(async (req, res) => {
   const { groupId } = req.params;
-  const userId = req.user;
+  const group = await requireMyGroup(groupId, req.user);
+  if (group.admin?.equals(req.user)) throw new HttpError(400, "The group's admin can't leave it.");
 
-  const groupChatRoom = await GroupChatRoom.updateOne(
-    { _id: groupId },
-    { $pull: { groupChatRoomMembers: userId } }
-  );
-
-  res.status(204).json({ message: "Left room successfully" });
+  await GroupChatRoom.updateOne({ _id: groupId }, { $pull: { groupChatRoomMembers: req.user } });
+  res.status(200).json({ message: "Left room successfully" });
 });
 
 export const updateMembersInGroup = asyncHandler(async (req, res) => {
   const { groupId } = req.params;
-  let members = req.body;
+  const group = await requireMyGroup(groupId, req.user);
+  if (!group.admin?.equals(req.user)) throw new HttpError(403, "Only the group's admin can change its members.");
 
-  members = members.map((member) => member._id || member.id);
+  const members = await cleanMembers(req.body, req.user, group.groupChatRoomMembers);
+  const newGroupDetails = await withPeople(
+    GroupChatRoom.findByIdAndUpdate(groupId, { groupChatRoomMembers: members }, { new: true }).select("-messages")
+  );
 
-  const groupDetails = await GroupChatRoom.findByIdAndUpdate(
-    groupId,
-    { groupChatRoomMembers: members },
-    { new: true }
-  )
-    .populate({
-      path: "groupChatRoomMembers",
-      select: "username",
-    })
-    .populate({
-      path: "admin",
-      select: "username",
-    });
-
-  res.status(203).json({
-    message: "New group created successfully",
-    newGroupDetails: groupDetails,
-  });
+  res.status(200).json({ message: "Group members updated", newGroupDetails });
 });

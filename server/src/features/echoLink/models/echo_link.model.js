@@ -11,8 +11,10 @@ const echoLinkSchema = new Schema(
       {
         message: {
           type: String,
-          required: true,
+          default: "", // empty when only a picture was sent
         },
+        // Set by the client so a retried send isn't saved twice.
+        clientId: String,
         attachments: [
           {
             publicId: {
@@ -55,7 +57,7 @@ const echoLinkSchema = new Schema(
     latestMessage: {
       message: {
         type: String,
-        required: true,
+        default: "", // empty when only a picture was sent
       },
       attachments: [
         {

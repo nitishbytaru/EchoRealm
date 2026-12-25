@@ -1,5 +1,4 @@
 import mongoose, { Schema, model } from "mongoose";
-import { hash } from "bcrypt";
 
 const userSchema = new Schema(
   {
@@ -36,10 +35,6 @@ const userSchema = new Schema(
       type: Boolean,
       default: true,
     },
-    numberOfPinnedMumbles: {
-      type: Number,
-      default: 0,
-    },
     isAnonymous: {
       type: Boolean,
       default: false,
@@ -49,11 +44,5 @@ const userSchema = new Schema(
     timestamps: true,
   }
 );
-
-// userSchema.pre("save", async function (next) {
-//   if (!this.isModified("password")) return next();
-
-//   this.password = await hash(this.password, 10);
-// });
 
 export const User = mongoose.models.User || model("User", userSchema);

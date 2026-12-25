@@ -18,6 +18,8 @@ const echoMumble = new Schema(
       type: String,
       required: true,
     },
+    // Set by the client so a retried send isn't saved twice.
+    clientId: String,
     pinned: {
       type: Boolean,
       default: false,

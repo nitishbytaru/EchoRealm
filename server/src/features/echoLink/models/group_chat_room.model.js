@@ -17,8 +17,10 @@ const groupChatRoomSchema = new Schema(
       {
         message: {
           type: String,
-          required: true,
+          default: "", // empty when only a picture was sent
         },
+        // Set by the client so a retried send isn't saved twice.
+        clientId: String,
         attachments: [
           {
             publicId: {

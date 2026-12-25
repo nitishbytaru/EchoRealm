@@ -20,8 +20,9 @@ router.route("/pin/:mumbleId").patch(pinMumble);
 router.route("/like/:mumbleId").patch(likeThisMumble);
 router.route("/mumbles").post(sendMumble);
 router.route("/mumbles").patch(setMumblesAsRead);
-router.route("/:mumbleId").delete(deleteMumble);
 router.route("/recieved").delete(deleteRecievedMumbles);
 router.route("/sent").delete(deleteSentMumbles);
+// Last, so "/recieved" and "/sent" aren't taken for an ID.
+router.route("/:mumbleId").delete(deleteMumble);
 
 export default router;

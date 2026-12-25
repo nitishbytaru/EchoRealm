@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { upload } from "../../../middleware/multer.middleware.js";
+import { uploadImages } from "../../../middleware/multer.middleware.js";
 import { isAuthenticated } from "../../../middleware/auth.middleware.js";
 import {
   getMyPrivateFriends,
@@ -24,7 +24,7 @@ router.use(isAuthenticated);
 router
   .route("/messages")
   .post(
-    upload.fields([{ name: "attachments", maxCount: 1 }]),
+    uploadImages("attachments"),
     sendEchoLinkMessage
   );
 router.route("/messages/:roomId").get(getPrivateMessages);
@@ -39,13 +39,13 @@ router.route("/chatRoom/:roomId").delete(deleteChatRoom);
 router
   .route("/groupChat/create")
   .post(
-    upload.fields([{ name: "groupProfilePicture", maxCount: 1 }]),
+    uploadImages("groupProfilePicture"),
     createNewGroupChat
   );
 router
   .route("/groupChat/messages/send")
   .post(
-    upload.fields([{ name: "attachments", maxCount: 1 }]),
+    uploadImages("attachments"),
     sendGroupChatMessage
   );
 router.route("/groupChat/:groupId").get(getGroupChatDetails);

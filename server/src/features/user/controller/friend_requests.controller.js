@@ -1,218 +1,115 @@
 import { io } from "../../../index.js";
-import { UserFriend } from "../models/friends.model.js";
+import { isBlockedBetween, UserFriend } from "../models/friends.model.js";
 import { User } from "../models/user.model.js";
 import { asyncHandler } from "../../../utils/async_handler.js";
+import { HttpError, requireId } from "../../../utils/validate.js";
+
+const PERSON = "username _id avatar";
 
 export const sendFriendRequest = asyncHandler(async (req, res) => {
-  const requestSenderId = req.params.senderId;
+  const targetId = requireId(req.params.senderId);
   const userId = req.user;
 
-  // Find the target user's friend requests
-  const userFriendData = await UserFriend.findOne({ userId: requestSenderId });
+  if (targetId === userId) throw new HttpError(400, "You can't add yourself.");
+  if (!(await User.exists({ _id: targetId }))) throw new HttpError(404, "That person isn't on EchoRealm anymore.");
+  if (await isBlockedBetween(userId, targetId)) throw new HttpError(403, "You can't add this person.");
+  if (await UserFriend.exists({ userId, friends: targetId })) throw new HttpError(409, "You're already friends.");
 
-  // Check if the requestSender already exists
-  const isAlreadyRequested = userFriendData?.pendingFriendRequests.some(
-    (friendRequest) => friendRequest.toString() === userId.toString()
-  );
+  const alreadyRequested = await UserFriend.exists({ userId: targetId, pendingFriendRequests: userId });
 
-  if (isAlreadyRequested) {
-    return res.status(208).json({ message: "Friend request already sent." });
-  }
-
-  // Add to the pendingFriendRequests array if not already present
-  const friendRequestSentToUser = await UserFriend.findOneAndUpdate(
-    { userId: requestSenderId },
-    {
-      $addToSet: {
-        pendingFriendRequests: userId,
-      },
-    },
+  const target = await UserFriend.findOneAndUpdate(
+    { userId: targetId },
+    { $addToSet: { pendingFriendRequests: userId } },
     { new: true, upsert: true }
-  ).populate({
-    path: "pendingFriendRequests",
-    select: "username _id avatar",
-  });
+  ).populate("pendingFriendRequests", PERSON);
 
-  // Fetch current user's data for emitting
-
-  const currUserId = await UserFriend.findOne({
-    userId: requestSenderId,
-  });
-
-  io.to(requestSenderId).emit(
-    "friendRequestReceived",
-    friendRequestSentToUser.pendingFriendRequests
-  );
+  if (!alreadyRequested) io.to(targetId).emit("friendRequestReceived", target.pendingFriendRequests);
 
   res.status(200).json({
-    message: "Friend request sent successfully",
-    myFriendRequests: currUserId,
+    message: alreadyRequested ? "Friend request already sent." : "Friend request sent successfully",
+    // Only what concerns the sender, not the other person's friends or blocks.
+    myFriendRequests: { _id: target._id, userId: targetId, friends: [], pendingFriendRequests: [userId] },
   });
 });
 
 export const getMyFriendRequests = asyncHandler(async (req, res) => {
-  const userId = req.user;
+  const currUser = await UserFriend.findOne({ userId: req.user }).populate("pendingFriendRequests", PERSON);
 
-  const currUser = await UserFriend.findOne({ userId }).populate({
-    path: "pendingFriendRequests",
-    select: "username _id avatar",
-  });
-
-  res.status(209).json({
+  res.status(200).json({
     message: "fetched your friend requests",
-    myFriendRequests: currUser?.pendingFriendRequests,
+    myFriendRequests: currUser?.pendingFriendRequests || [],
   });
 });
 
 export const getMyFriendList = asyncHandler(async (req, res) => {
-  const userId = req.user;
-  const currUserFriendList = await UserFriend.findOne({ userId }).populate({
-    path: "friends",
-    select: "username _id avatar",
-  });
+  const record = await UserFriend.findOne({ userId: req.user }).populate("friends", PERSON);
 
-  res.status(209).json({
+  res.status(200).json({
     message: "fetched your friends",
-    myFriendList: currUserFriendList,
+    myFriendList: record || { friends: [] },
   });
 });
 
 export const getBlockedUsers = asyncHandler(async (req, res) => {
-  // Retrieve blocked user IDs for the logged-in user
-  const userId = req.user;
-
-  const CurrUserthBlockedUsers = await UserFriend.findOne({ userId }).select(
-    "blockedUsers"
-  );
-
-  if (
-    !CurrUserthBlockedUsers?.blockedUsers ||
-    CurrUserthBlockedUsers?.blockedUsers.length === 0
-  ) {
-    return res
-      .status(200)
-      .json({ message: "No blocked users found", blockedUsers: [] });
-  }
-
-  // Find all users whose _id is in the blockedUsers array
-  const blockedUsersDetails = await User.find({
-    _id: { $in: CurrUserthBlockedUsers?.blockedUsers },
-  }).select("_id username avatar");
+  const record = await UserFriend.findOne({ userId: req.user }).populate("blockedUsers", PERSON);
 
   res.status(200).json({
     message: "Blocked users retrieved successfully",
-    blockedUsers: blockedUsersDetails,
+    blockedUsers: record?.blockedUsers || [],
   });
 });
 
 export const unBlockUser = asyncHandler(async (req, res) => {
-  const userIdToBeUnblocked = req.params.userId;
-  const userId = req.user;
-
-  const currUser = await UserFriend.findOne({ userId });
-
-  if (!currUser) {
-    return res.status(204).json({ message: "User not found" });
-  }
-
-  if (!currUser.blockedUsers.includes(userIdToBeUnblocked)) {
-    return res.status(400).json({ message: "User not in blocked list" });
-  }
-
-  currUser.blockedUsers = currUser.blockedUsers.filter(
-    (id) => id.toString() !== userIdToBeUnblocked
-  );
-
-  await currUser.save();
-
+  const blockedId = requireId(req.params.userId);
+  await UserFriend.updateOne({ userId: req.user }, { $pull: { blockedUsers: blockedId } });
   return res.status(200).json({ message: "User unblocked successfully" });
 });
 
 export const handleFriendRequest = asyncHandler(async (req, res) => {
   const { requestedUserId, willAccepct } = req.body;
   const userId = req.user;
+  requireId(requestedUserId, "Requested user ID is required.");
 
-  if (!requestedUserId) {
-    return res.status(400).json({ message: "Requested user ID is required." });
-  }
+  // Taking the request off the list and checking it was there is one step,
+  // so nobody can be added without having asked.
+  const mine = await UserFriend.findOneAndUpdate(
+    { userId, pendingFriendRequests: requestedUserId },
+    { $pull: { pendingFriendRequests: requestedUserId } },
+    { new: true }
+  ).populate("pendingFriendRequests", PERSON);
 
-  let updatedMyFriendRequests;
+  if (!mine) throw new HttpError(404, "That request isn't there anymore.");
 
   if (willAccepct) {
-    // Add both users to each other's friends list
-    await UserFriend.findOneAndUpdate(
-      { userId },
-      { $addToSet: { friends: requestedUserId } },
-      { new: true, upsert: true }
-    );
-
-    await UserFriend.findOneAndUpdate(
+    await UserFriend.updateOne({ userId }, { $addToSet: { friends: requestedUserId } });
+    // They may have a request from me too; it's settled now.
+    await UserFriend.updateOne(
       { userId: requestedUserId },
-      { $addToSet: { friends: userId } },
-      { new: true, upsert: true }
+      { $addToSet: { friends: userId }, $pull: { pendingFriendRequests: userId } },
+      { upsert: true }
     );
   }
-
-  // Remove the friend request from the current user's pendingFriendRequests
-  await UserFriend.findOneAndUpdate(
-    { userId },
-    {
-      $pull: {
-        pendingFriendRequests: requestedUserId,
-      },
-    },
-    { new: true, upsert: true }
-  );
-
-  // Remove the friend request from the requested user's pendingFriendRequests
-  const requestingUser = await UserFriend.findOneAndUpdate(
-    { userId },
-    {
-      $pull: {
-        pendingFriendRequests: userId,
-      },
-    },
-    { new: true, upsert: true }
-  ).populate("pendingFriendRequests", "username _id avatar");
-
-  updatedMyFriendRequests = requestingUser.pendingFriendRequests;
 
   res.status(200).json({
     message: `Friend request ${willAccepct ? "accepted" : "rejected"}.`,
-    updatedMyFriendRequests,
+    updatedMyFriendRequests: mine.pendingFriendRequests,
   });
 });
 
 export const removeOrBlockMyFriend = asyncHandler(async (req, res) => {
   const { friendId, block = false } = req.body;
   const userId = req.user;
+  requireId(friendId);
+  if (friendId === userId) throw new HttpError(400, "You can't do that to yourself.");
 
-  if (block) {
-    const response1 = await UserFriend.findOneAndUpdate(
-      { userId },
-      {
-        $addToSet: { blockedUsers: friendId },
-      },
-      { new: true, upsert: true }
-    );
-  }
+  const drop = (id) => ({ $pull: { friends: id, ...(block ? { pendingFriendRequests: id } : {}) } });
 
-  const response3 = await UserFriend.findOneAndUpdate(
+  await UserFriend.updateOne(
     { userId },
-    {
-      $pull: { friends: friendId },
-    },
-    { new: true }
+    { ...drop(friendId), ...(block ? { $addToSet: { blockedUsers: friendId } } : {}) },
+    { upsert: Boolean(block) }
   );
-  const response4 = await UserFriend.findOneAndUpdate(
-    { userId: friendId },
-    {
-      $pull: { friends: userId },
-    },
-    { new: true }
-  );
+  await UserFriend.updateOne({ userId: friendId }, drop(userId));
 
-  res.status(209).json({
-    message: `Friend ${block ? "blocked" : "removed"}`,
-  });
+  res.status(200).json({ message: `Friend ${block ? "blocked" : "removed"}` });
 });
