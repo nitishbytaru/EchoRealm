@@ -13,6 +13,7 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
+    "@socket.io/redis-adapter": "^8.3.0",
     "bcrypt": "^6.0.0",
     "cloudinary": "^2.5.1",
     "cookie": "^0.7.2",
@@ -20,13 +21,15 @@
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
     "express": "^4.21.1",
+    "graphql": "^16.15.0",
     "jsonwebtoken": "^9.0.2",
     "mongoose": "^8.7.1",
     "multer": "^1.4.5-lts.1",
-    "nodemon": "^3.1.7",
+    "redis": "^6.4.0",
     "socket.io": "^4.8.1"
   },
   "devDependencies": {
+    "nodemon": "^3.1.7",
     "socket.io-client": "^4.8.4"
   }
 }

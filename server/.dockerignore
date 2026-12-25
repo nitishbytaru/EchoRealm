@@ -1,0 +1,11 @@
+node_modules
+npm-debug.log*
+.env
+.env.*
+.git
+scratch
+public/temp/*
+!public/temp/.gitkeep
+Dockerfile
+.dockerignore
+docker-compose*.yml

@@ -1,0 +1,55 @@
+# EchoRealm API with its own local MongoDB and Redis. Never touches the live database. Run from server/:
+#   docker compose up --build        start
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build -V
+#                                    same, with hot reload (-V picks up new packages)
+#   docker compose down              stop (add -v to also wipe the local database)
+# API and sockets on http://localhost:8000. To use the live database, see docker-compose.live.yml.
+#
+# Works without a .env file. Image uploads need the CLOUDINARY_* keys in .env,
+# and go to that Cloudinary account even though the database is local.
+
+name: echorealm-server
+
+services:
+  server:
+    build:
+      context: .
+      target: runner
+    init: true # passes on the stop signal, so the server stops at once
+    environment:
+      PORT: 8000
+      MONGO_URL: mongodb://mongo:27017/echorealm
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: local-only-secret
+      FRONTEND_URL: http://localhost:3000
+      CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
+      CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:-}
+      CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:-}
+    ports:
+      - "127.0.0.1:8000:8000" # this computer only
+    depends_on:
+      mongo:
+        condition: service_healthy
+      redis:
+        condition: service_started # optional for the server, so no need to wait for it
+    restart: unless-stopped
+
+  redis: # shared login limits and live events; holds nothing that must be kept
+    image: redis:7-alpine
+    restart: unless-stopped
+
+  mongo:
+    image: mongo:7
+    ports:
+      - "127.0.0.1:27017:27017" # for Compass or mongosh; it has no password, so this computer only
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  mongo-data:

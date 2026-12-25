@@ -127,9 +127,9 @@ test("ten wrong passwords pause an account, even for the right one, without affe
 test("a paused account opens again when the time is up", async () => {
   const { countLoginTry } = await import("../src/utils/login_limit.js");
   const start = Date.now();
-  for (let i = 0; i < 10; i++) countLoginTry("someone", start);
-  assert.throws(() => countLoginTry("someone", start + 14.5 * 60_000), { status: 429, message: /in 1 minute\./ });
-  countLoginTry("someone", start + 15 * 60_000);
+  for (let i = 0; i < 10; i++) await countLoginTry("someone", start);
+  await assert.rejects(() => countLoginTry("someone", start + 14.5 * 60_000), { status: 429, message: /in 1 minute\./ });
+  await countLoginTry("someone", start + 15 * 60_000);
 });
 
 test("only the project's own websites may call the server from a browser", async () => {

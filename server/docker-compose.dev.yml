@@ -1,0 +1,15 @@
+# Add-on: hot reload. Mounts this folder into the container and runs nodemon,
+# so saving a file restarts the API.
+
+services:
+  server:
+    build:
+      target: deps
+    user: node
+    command: npx nodemon --legacy-watch src/index.js
+    environment:
+      NODE_ENV: development
+    volumes:
+      - .:/app
+      - /app/node_modules # keep the container's node_modules, not the host's
+    restart: "no"

@@ -36,6 +36,7 @@ import echoShoutRoute from "./features/echoShout/routes/echo_shout.routes.js";
 import echoMumbleRoute from "./features/echoMumble/routes/echo_mumble.routes.js";
 import echoLinkRoute from "./features/echoLink/routes/echo_link.routes.js";
 import friendsRoute from "./features/user/routes/friends.routes.js";
+import graphqlRoute from "./features/graphql/graphql.routes.js";
 
 //routes
 app.use("/api/auth", authRoute);
@@ -44,6 +45,7 @@ app.use("/api/echoShout", echoShoutRoute);
 app.use("/api/echoMumble", echoMumbleRoute);
 app.use("/api/echoLink", echoLinkRoute);
 app.use("/api/friends", friendsRoute);
+app.use("/api/graphql", graphqlRoute);
 
 app.use((req, res) => res.status(404).json({ message: "Not found" }));
 app.use(errorHandler);

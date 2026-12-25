@@ -1,4 +1,3 @@
-import mongoose from "mongoose";
 import { hash } from "bcrypt";
 import { io } from "../../../index.js";
 import { User } from "../models/user.model.js";
@@ -11,6 +10,7 @@ import { UserFriend } from "../../user/models/friends.model.js";
 import { EchoLink } from "../../echoLink/models/echo_link.model.js";
 import { GroupChatRoom } from "../../echoLink/models/group_chat_room.model.js";
 import { EchoShout } from "../../echoShout/models/echo_shout.model.js";
+import { countFriends, countLikes, findMostLoved, findPerson, findPinnedMumbles } from "../profile.js";
 import { cookieOptions, sendToken } from "../../../utils/send_token.js";
 import { EchoMumble } from "../../echoMumble/models/echo_mumble.model.js";
 import {
@@ -24,35 +24,14 @@ import {
 
 const PUBLIC_USER = "_id username avatar isAcceptingMumbles";
 
+// The website now reads profiles through GraphQL. These two stay for pages opened before that change.
 export const getMostLikedMumbleWithLikesAndFriends = asyncHandler(
   async (req, res) => {
     const userId = requireId(req.params.userId);
-    const receiver = new mongoose.Types.ObjectId(userId);
-
-    const record = await UserFriend.findOne({ userId }).select("friends");
-
-    const [likes] = await EchoMumble.aggregate([
-      { $match: { receiver } },
-      { $group: { _id: null, total: { $sum: { $size: "$likes" } } } },
-    ]);
-
-    // Only pinned Mumbles: the rest of the inbox is private.
-    const [mostLiked] = await EchoMumble.aggregate([
-      { $match: { receiver, pinned: true } },
-      { $addFields: { likeCount: { $size: "$likes" } } },
-      { $match: { likeCount: { $gt: 0 } } },
-      { $sort: { likeCount: -1 } },
-      { $limit: 1 },
-      { $project: { message: 1, sender: 1, createdAt: 1, likeCount: 1 } },
-    ]);
-
+    const [mumbleWithHighestLikes, profileLikes, friends] = await Promise.all([findMostLoved(userId), countLikes(userId), countFriends(userId)]);
     res.status(200).json({
       message: "searched user details",
-      userRequestedProfileData: {
-        mumbleWithHighestLikes: mostLiked || null,
-        profileLikes: likes?.total || 0,
-        friends: record?.friends.length || 0,
-      },
+      userRequestedProfileData: { mumbleWithHighestLikes, profileLikes, friends },
     });
   }
 );
@@ -103,10 +82,10 @@ export const searchUsers = asyncHandler(async (req, res) => {
 export const getUsersWithMumbles = asyncHandler(async (req, res) => {
   const userId = requireId(req.params.userId);
 
-  const user = await User.findById(userId).select("_id username avatar").lean();
+  const user = await findPerson(userId);
   if (!user) throw new HttpError(404, "That person isn't on EchoRealm anymore.");
 
-  const selectedUserProfileMumbles = await EchoMumble.find({ receiver: userId, pinned: true });
+  const selectedUserProfileMumbles = await findPinnedMumbles(userId);
 
   return res.status(200).json({
     message: "Selected User Data Featched Successfully",

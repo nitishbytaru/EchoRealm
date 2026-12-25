@@ -45,7 +45,7 @@ export const loginUser = asyncHandler(async (req, res) => {
 
   if (!user) throw new HttpError(403, "User does not exist");
 
-  countLoginTry(user._id);
+  await countLoginTry(user._id);
 
   // Accounts created before hashing still hold plain text; upgrade them on login.
   const isHashed = /^\$2[aby]\$/.test(user.password);
@@ -54,7 +54,7 @@ export const loginUser = asyncHandler(async (req, res) => {
     : user.password === password;
 
   if (!isPasswordValid) throw new HttpError(403, "Invalid user credentials");
-  clearLoginTries(user._id);
+  await clearLoginTries(user._id);
 
   if (!isHashed) {
     user.password = await hash(password, 10);

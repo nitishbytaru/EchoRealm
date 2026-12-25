@@ -41,7 +41,8 @@ const fakeCloudinary = () => {
   return { server, state };
 };
 
-export async function startServer(name) {
+/** env: extra settings. keepData: join a database another server is already using. */
+export async function startServer(name, { env = {}, keepData = false } = {}) {
   const cloud = fakeCloudinary();
   const cloudPort = await listen(cloud.server);
   const probe = http.createServer();
@@ -50,7 +51,7 @@ export async function startServer(name) {
 
   const dbName = `echorealm_test_${name}`;
   const db = await mongoose.createConnection(`${MONGO}/${dbName}`).asPromise();
-  await db.dropDatabase();
+  if (!keepData) await db.dropDatabase();
 
   const child = spawn("node", ["src/index.js"], {
     cwd: SERVER_DIR,
@@ -64,6 +65,7 @@ export async function startServer(name) {
       CLOUDINARY_CLOUD_NAME: "test",
       CLOUDINARY_API_KEY: "k",
       CLOUDINARY_API_SECRET: "s",
+      ...env,
     },
   });
   await new Promise((ok, fail) => {
@@ -116,7 +118,7 @@ export async function startServer(name) {
   const stop = async () => {
     sockets.forEach((s) => s.close());
     child.kill();
-    await db.dropDatabase();
+    if (!keepData) await db.dropDatabase();
     await db.close();
     cloud.server.close();
   };

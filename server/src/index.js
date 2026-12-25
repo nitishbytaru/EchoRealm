@@ -5,6 +5,7 @@ import { createServer } from "http";
 import { Server } from "socket.io";
 import cookie from "cookie";
 import { allowedOrigins } from "./config/origins.js";
+import { shareLiveEvents } from "./config/redis.js";
 import { userIdFromToken } from "./middleware/auth.middleware.js";
 
 // Create HTTP server
@@ -17,6 +18,8 @@ export const io = new Server(httpServer, {
     credentials: true,
   },
 });
+
+shareLiveEvents(io);
 
 // Every socket belongs to a signed-in user and only hears that user's own room.
 // Controllers decide who gets an event, so clients can't join anything themselves.

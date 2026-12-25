@@ -1,0 +1,17 @@
+# WARNING: uses the database in .env, which is the LIVE one. Changes affect real users.
+#   docker compose -f docker-compose.live.yml up --build
+#   docker compose -f docker-compose.live.yml down
+
+name: echorealm-server-live
+
+services:
+  server:
+    build:
+      context: .
+      target: runner
+    init: true
+    env_file: .env # MONGO_URL, JWT_SECRET, FRONTEND_URL, CLOUDINARY_*
+    environment:
+      PORT: 8000
+    ports:
+      - "127.0.0.1:8000:8000"
